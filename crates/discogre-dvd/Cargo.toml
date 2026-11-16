@@ -4,8 +4,12 @@ description = "Parsing IFO/BUP, navigation VOB, sélection de titres DVD"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 discogre-decrypt = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
+
+[lints]
+workspace = true

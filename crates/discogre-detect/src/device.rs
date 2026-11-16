@@ -33,6 +33,7 @@ impl OpticalDrive {
                 }
             }
         }
+        drives.sort_by(|a, b| a.path.cmp(&b.path));
         drives
     }
 }

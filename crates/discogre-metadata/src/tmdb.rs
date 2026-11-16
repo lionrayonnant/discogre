@@ -1,5 +1,6 @@
 use crate::{MetadataError, MovieMetadata};
 
+#[expect(dead_code, reason = "utilisé par search_movie (Phase 2)")]
 pub struct TmdbClient {
     client: reqwest::Client,
     api_key: String,

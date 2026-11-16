@@ -4,6 +4,7 @@ description = "Bindings FFI : libdvdcss, libaacs, libbdplus"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 libaacs-sys = { workspace = true }
@@ -15,3 +16,6 @@ thiserror = { workspace = true }
 default = ["dvd", "bluray"]
 dvd = []
 bluray = []
+
+[lints]
+workspace = true

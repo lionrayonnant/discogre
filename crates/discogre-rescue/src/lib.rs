@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+#[expect(dead_code, reason = "utilisé par run (Phase 4)")]
 pub struct RescueSession {
     device: PathBuf,
     output: PathBuf,

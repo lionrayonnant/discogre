@@ -1,5 +1,3 @@
-use crate::ProgressEvent;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PipelineStage {
     Idle,

@@ -4,6 +4,7 @@ description = "Interface TUI ratatui"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 discogre-core = { workspace = true }
@@ -13,3 +14,6 @@ crossterm = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 anyhow = { workspace = true }
+
+[lints]
+workspace = true

@@ -25,8 +25,15 @@ members = [
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
-repository = "https://github.com/TODO/discogre"
+repository = "https://github.com/lionrayonnant/discogre"
 rust-version = "1.85"
+
+# Squelette en cours : dépendances déclarées pour les phases à venir.
+# À retirer une fois les crates implémentées.
+[workspace.lints.cargo]
+unused_dependencies = "allow"
+unused_workspace_dependencies = "allow"
+unused_workspace_package_fields = "allow"
 
 [workspace.dependencies]
 # Internal crates

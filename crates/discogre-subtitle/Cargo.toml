@@ -4,6 +4,7 @@ description = "Extraction VobSub/PGS, OCR optionnel via Tesseract"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 tracing = { workspace = true }
@@ -12,3 +13,6 @@ thiserror = { workspace = true }
 [features]
 default = []
 ocr = []
+
+[lints]
+workspace = true

@@ -4,7 +4,11 @@ description = "Extraction CD audio via libcdio-paranoia, gestion offset"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 tracing = { workspace = true }
 thiserror = { workspace = true }
+
+[lints]
+workspace = true

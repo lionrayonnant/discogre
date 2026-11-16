@@ -116,8 +116,16 @@ impl Config {
             return Ok(Self::default());
         }
         let content = std::fs::read_to_string(path)?;
-        let config: Self = toml::from_str(&content)?;
+        let mut config: Self = toml::from_str(&content)?;
+        config.expand_paths();
         Ok(config)
+    }
+
+    fn expand_paths(&mut self) {
+        self.general.output_dir = expand_tilde(&self.general.output_dir);
+        self.general.temp_dir = expand_tilde(&self.general.temp_dir);
+        self.device.path = expand_tilde(&self.device.path);
+        self.bluray.aacs_keydb_path = expand_tilde(&self.bluray.aacs_keydb_path);
     }
 
     pub fn config_path() -> PathBuf {
@@ -141,11 +149,29 @@ fn dirs_or_default(app: &str, file: &str) -> PathBuf {
 }
 
 fn dirs_config_dir() -> Option<PathBuf> {
+    // Spec XDG : une valeur vide ou relative doit être ignorée.
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))
-        })
+        .filter(|p| p.is_absolute())
+        .or_else(|| home_dir().map(|h| h.join(".config")))
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Remplace un `~` initial par le répertoire personnel de l'utilisateur.
+/// Les chemins par défaut (`~/Rips`, …) ne sont jamais développés par le système.
+pub fn expand_tilde(path: &Path) -> PathBuf {
+    match path.strip_prefix("~") {
+        Ok(rest) => match home_dir() {
+            Some(home) => home.join(rest),
+            None => path.to_path_buf(),
+        },
+        Err(_) => path.to_path_buf(),
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -160,7 +186,7 @@ pub enum ConfigError {
 
 impl Default for Config {
     fn default() -> Self {
-        Self {
+        let mut config = Self {
             general: GeneralConfig::default(),
             device: DeviceConfig::default(),
             cd: CdConfig::default(),
@@ -169,7 +195,9 @@ impl Default for Config {
             metadata: MetadataConfig::default(),
             notifications: NotificationsConfig::default(),
             rescue: RescueConfig::default(),
-        }
+        };
+        config.expand_paths();
+        config
     }
 }
 
@@ -275,5 +303,26 @@ impl Default for RescueConfig {
             max_retries: 3,
             ddrescue_path: "ddrescue".to_string(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn expand_tilde_only_touches_leading_tilde() {
+        let home = home_dir().expect("HOME défini");
+        assert_eq!(expand_tilde(Path::new("~/Rips")), home.join("Rips"));
+        assert_eq!(expand_tilde(Path::new("/tmp/~x")), PathBuf::from("/tmp/~x"));
+        assert_eq!(expand_tilde(Path::new("~user/x")), PathBuf::from("~user/x"));
+    }
+
+    #[test]
+    fn default_config_roundtrips() {
+        let config = Config::default();
+        let text = toml::to_string_pretty(&config).unwrap();
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.general.output_dir, config.general.output_dir);
     }
 }

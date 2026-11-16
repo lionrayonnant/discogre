@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use crate::CdError;
 
+#[expect(dead_code, reason = "utilisé par extract_track (Phase 1)")]
 pub struct CdExtractor {
     device: PathBuf,
     read_offset: i32,

@@ -4,8 +4,12 @@ description = "Bindings FFI bruts pour libaacs"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+rust-version.workspace = true
 links = "libaacs"
 
 [build-dependencies]
 bindgen = "0.73"
 pkg-config = "0.3"
+
+[lints]
+workspace = true

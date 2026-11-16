@@ -16,11 +16,11 @@ pub struct Track {
 
 impl Track {
     pub fn duration_secs(&self) -> f64 {
-        (self.end_sector - self.start_sector) as f64 / 75.0
+        self.sector_count() as f64 / 75.0
     }
 
     pub fn sector_count(&self) -> u32 {
-        self.end_sector - self.start_sector
+        self.end_sector.saturating_sub(self.start_sector)
     }
 }
 

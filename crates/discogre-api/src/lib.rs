@@ -1,4 +1,5 @@
-use axum::{Router, routing::get};
+use axum::{Json, Router, routing::get};
+use serde_json::{Value, json};
 
 pub fn router() -> Router {
     Router::new()
@@ -10,6 +11,7 @@ async fn health() -> &'static str {
     "ok"
 }
 
-async fn status() -> &'static str {
-    "{\"stage\": \"idle\"}"
+// `Json` positionne `Content-Type: application/json` (un `&str` serait servi en text/plain).
+async fn status() -> Json<Value> {
+    Json(json!({ "stage": "idle" }))
 }
