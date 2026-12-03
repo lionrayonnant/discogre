@@ -9,6 +9,7 @@ en ligne de commande ou en interface texte : insérez un disque, lancez
 `discogre rip`, récupérez un fichier propre, nommé et tagué.
 
 [![CI](https://github.com/lionrayonnant/discogre/actions/workflows/ci.yml/badge.svg)](https://github.com/lionrayonnant/discogre/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/lionrayonnant/discogre)](https://github.com/lionrayonnant/discogre/releases)
 [![Licence : GPL-3.0-or-later](https://img.shields.io/badge/Licence-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 > 🇬🇧 [English version](README.en.md)
@@ -59,20 +60,28 @@ on l'oublie (`dormir`). Désactivable via `general.mascot = false`.
 
 `discogre doctor` vérifie tout et indique ce qui manque.
 
-### Arch Linux (AUR)
-
-```sh
-yay -S discogre        # ou paru -S discogre
-```
-
-Le paquet est maintenu dans ce dépôt : [packaging/arch/PKGBUILD](packaging/arch/PKGBUILD).
-
-### Binaires précompilés
+### Binaires précompilés (recommandé)
 
 À chaque tag `v*`, le workflow [release](.github/workflows/release.yml) publie
 un binaire Linux x86_64 (tarball) et une archive Windows x86_64 (zip), chacun
 avec sa somme SHA-256, sur la page
-[Releases](https://github.com/lionrayonnant/discogre/releases) du dépôt.
+[Releases](https://github.com/lionrayonnant/discogre/releases). Sous Linux :
+
+```sh
+version=0.1.0
+curl -LO "https://github.com/lionrayonnant/discogre/releases/download/v${version}/discogre-${version}-linux-x86_64.tar.gz"
+curl -LO "https://github.com/lionrayonnant/discogre/releases/download/v${version}/discogre-${version}-linux-x86_64.tar.gz.sha256"
+sha256sum -c "discogre-${version}-linux-x86_64.tar.gz.sha256"
+tar -xzf "discogre-${version}-linux-x86_64.tar.gz"
+sudo install -m755 "discogre-${version}-linux-x86_64/discogre" /usr/local/bin/
+```
+
+### Arch Linux
+
+Un paquet AUR (`discogre`) sera soumis dès que les inscriptions sur l'AUR
+rouvriront (elles sont temporairement suspendues). En attendant, utilisez les
+binaires précompilés ci-dessus. Le PKGBUILD est maintenu dans ce dépôt :
+[packaging/arch/PKGBUILD](packaging/arch/PKGBUILD).
 
 ### Windows
 
@@ -111,6 +120,8 @@ Notepad.
 ### Compilation depuis les sources
 
 ```sh
+cargo install --git https://github.com/lionrayonnant/discogre
+# ou depuis un clone du dépôt :
 cargo install --path crates/discogre-cli
 ```
 
