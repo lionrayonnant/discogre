@@ -1,7 +1,6 @@
 //! Version et fonctionnalités de l'installation ffmpeg.
 
 use discogre_process::{CancelToken, Stream};
-use std::process::Command;
 
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct Capabilities {
@@ -21,7 +20,7 @@ pub struct Capabilities {
 fn stdout_of(args: &[&str]) -> Option<String> {
     let mut out = String::new();
     discogre_process::run(
-        Command::new("ffmpeg").args(args),
+        discogre_process::command("ffmpeg").args(args),
         &CancelToken::new(),
         |s, l| {
             if s == Stream::Stdout {

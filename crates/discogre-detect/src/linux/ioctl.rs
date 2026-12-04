@@ -1,5 +1,6 @@
 //! ioctls CD-ROM Linux (`linux/cdrom.h`).
 
+use crate::DriveStatus;
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,29 +16,6 @@ nix::ioctl_none_bad!(cdrom_eject, CDROMEJECT);
 nix::ioctl_write_int_bad!(cdrom_drive_status, CDROM_DRIVE_STATUS);
 nix::ioctl_none_bad!(cdrom_disc_status, CDROM_DISC_STATUS);
 nix::ioctl_write_int_bad!(cdrom_lockdoor, CDROM_LOCKDOOR);
-
-/// État du lecteur.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DriveStatus {
-    NoInfo,
-    NoDisc,
-    TrayOpen,
-    NotReady,
-    Ready,
-}
-
-impl std::fmt::Display for DriveStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NoInfo => "état inconnu",
-            Self::NoDisc => "aucun disque",
-            Self::TrayOpen => "tiroir ouvert",
-            Self::NotReady => "pas prêt",
-            Self::Ready => "prêt",
-        })
-    }
-}
 
 /// Résultat de `CDROM_DISC_STATUS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

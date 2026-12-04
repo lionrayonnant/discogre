@@ -403,7 +403,7 @@ pub fn rip_cd(job: &CdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, Cor
                     has_cover.then_some(cover_path.as_path()),
                 );
                 discogre_encode::run_tool(
-                    std::process::Command::new("flac").args(args),
+                    discogre_process::command("flac").args(args),
                     ctx.cancel,
                 )?;
             }

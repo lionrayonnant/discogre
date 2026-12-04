@@ -326,6 +326,7 @@ mod tests {
         }
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn gpu_profile_uses_vaapi_av1() {
         let cfg = Config::default().resolve(Some("gpu"), None).unwrap();

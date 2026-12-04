@@ -16,6 +16,14 @@ pub use plan::StreamSelection;
 /// Écart de durée toléré entre le remux et la sortie encodée.
 const DURATION_TOLERANCE_SECS: f64 = 2.0;
 
+/// Conseil d'installation de libdvdcss selon la plate-forme.
+const DVDCSS_HINT: &str = if cfg!(windows) {
+    "libdvdcss-2.dll absente du dossier de discogre — réinstallez l'archive complète"
+} else {
+    "installez libdvdcss (Arch : pacman -S libdvdcss ; \
+     Debian/Ubuntu : apt install libdvd-pkg && dpkg-reconfigure libdvd-pkg)"
+};
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DvdAnalysis {
     pub info: DiscInfo,
@@ -181,10 +189,7 @@ fn map_extract_error(e: EncodeError) -> CoreError {
         EncodeError::Failed(msg)
             if msg.contains("ncrypt") || msg.to_lowercase().contains("css") =>
         {
-            CoreError::MissingDependency(format!(
-                "DVD chiffré illisible — installez libdvdcss (Arch : pacman -S libdvdcss ; \
-                 Debian/Ubuntu : apt install libdvd-pkg && dpkg-reconfigure libdvd-pkg)\n{msg}"
-            ))
+            CoreError::MissingDependency(format!("DVD chiffré illisible — {DVDCSS_HINT}\n{msg}"))
         }
         EncodeError::Failed(msg) => CoreError::Extraction(msg),
         e => e.into(),

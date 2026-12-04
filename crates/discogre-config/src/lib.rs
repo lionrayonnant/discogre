@@ -175,6 +175,14 @@ impl Config {
             self.metadata.cover_max_size > 0,
             "metadata.cover_max_size doit être > 0".into(),
         )?;
+        check(
+            !(cfg!(windows) && self.dvd.encoder == EncoderBackend::Vaapi),
+            "dvd.encoder = \"vaapi\" : encodage matériel non pris en charge sous Windows".into(),
+        )?;
+        check(
+            !(cfg!(windows) && self.rescue.auto_rescue),
+            "rescue.auto_rescue : non pris en charge sous Windows".into(),
+        )?;
         for (name, p) in &self.profiles {
             if let Some(crf) = p.crf {
                 check(
@@ -222,6 +230,10 @@ fn dirs_or_default(app: &str, file: &str) -> PathBuf {
 }
 
 fn dirs_config_dir() -> Option<PathBuf> {
+    if cfg!(windows) {
+        // Sous Windows, XDG_CONFIG_HOME est ignoré.
+        return env_dir("APPDATA");
+    }
     // Spec XDG : une valeur vide ou relative doit être ignorée.
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
@@ -229,10 +241,24 @@ fn dirs_config_dir() -> Option<PathBuf> {
         .or_else(|| home_dir().map(|h| h.join(".config")))
 }
 
-fn home_dir() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
+fn env_dir(var: &str) -> Option<PathBuf> {
+    std::env::var_os(var)
+        .filter(|p| !p.is_empty())
         .map(PathBuf::from)
+}
+
+fn home_dir() -> Option<PathBuf> {
+    env_dir(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+}
+
+/// `%<var>%\<rel>` sous Windows si la variable existe, sinon `fallback`.
+fn windows_dir_or(var: &str, rel: &[&str], fallback: &str) -> PathBuf {
+    if cfg!(windows) {
+        if let Some(base) = env_dir(var) {
+            return rel.iter().fold(base, |p, r| p.join(r));
+        }
+    }
+    PathBuf::from(fallback)
 }
 
 /// Remplace un `~` initial par le répertoire personnel de l'utilisateur.
@@ -284,7 +310,7 @@ impl Default for GeneralConfig {
         Self {
             output_dir: PathBuf::from("~/Rips"),
             // Pas /tmp : souvent un tmpfs en RAM, trop petit pour un remux DVD.
-            temp_dir: PathBuf::from("~/.cache/discogre"),
+            temp_dir: windows_dir_or("LOCALAPPDATA", &["discogre", "cache"], "~/.cache/discogre"),
             auto_eject: true,
             auto_rip: false,
             default_profile: "standard".to_string(),
@@ -300,7 +326,13 @@ impl Default for GeneralConfig {
 impl Default for DeviceConfig {
     fn default() -> Self {
         Self {
-            path: PathBuf::from("/dev/sr0"),
+            // Sous Windows, vide : résolu paresseusement vers le premier
+            // lecteur de `OpticalDrive::scan()`.
+            path: if cfg!(windows) {
+                PathBuf::new()
+            } else {
+                PathBuf::from("/dev/sr0")
+            },
             detection: DetectionMethod::Udev,
             poll_interval: 2,
         }
@@ -329,7 +361,11 @@ impl Default for DvdConfig {
             codec: VideoCodec::H265,
             crf: 20,
             encoder: EncoderBackend::Software,
-            vaapi_device: PathBuf::from("/dev/dri/renderD128"),
+            vaapi_device: if cfg!(windows) {
+                PathBuf::new()
+            } else {
+                PathBuf::from("/dev/dri/renderD128")
+            },
             speed: Speed::Medium,
             ten_bit: false,
             auto_deinterlace: true,
@@ -353,7 +389,11 @@ impl Default for BlurayConfig {
             speed: Speed::Slow,
             ten_bit: true,
             audio_hd_passthrough: true,
-            aacs_keydb_path: PathBuf::from("~/.config/aacs/KEYDB.cfg"),
+            aacs_keydb_path: windows_dir_or(
+                "APPDATA",
+                &["aacs", "KEYDB.cfg"],
+                "~/.config/aacs/KEYDB.cfg",
+            ),
         }
     }
 }
@@ -438,5 +478,32 @@ mod tests {
     fn load_missing_file_gives_defaults() {
         let c = Config::load(Path::new("/nonexistent/discogre.toml")).unwrap();
         assert_eq!(c.general.default_profile, "standard");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_defaults() {
+        let c = Config::default();
+        assert_eq!(c.device.path, PathBuf::new());
+        assert_eq!(c.dvd.vaapi_device, PathBuf::new());
+        let appdata = PathBuf::from(std::env::var_os("APPDATA").unwrap());
+        assert_eq!(
+            Config::config_path(),
+            appdata.join("discogre").join("config.toml")
+        );
+        let local = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap());
+        assert_eq!(c.general.temp_dir, local.join("discogre").join("cache"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn unsupported_features_rejected_on_windows() {
+        let mut c = Config::default();
+        c.dvd.encoder = EncoderBackend::Vaapi;
+        assert!(matches!(c.validate(), Err(ConfigError::Invalid(_))));
+        let mut c = Config::default();
+        c.rescue.auto_rescue = true;
+        assert!(matches!(c.validate(), Err(ConfigError::Invalid(_))));
+        assert!(Config::default().resolve(Some("gpu"), None).is_err());
     }
 }

@@ -25,5 +25,30 @@ jobs:
         run: cargo fmt --all --check
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Vérification croisée Windows
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+          DISCOGRE_FFI_NO_LINK=1 cargo clippy --workspace --all-targets --target x86_64-pc-windows-gnu -- -D warnings
       - name: Tests
         run: cargo test --workspace
+
+  windows:
+    runs-on: windows-2025
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libdvdread mingw-w64-ucrt-x86_64-libdvdcss
+            mingw-w64-ucrt-x86_64-ffmpeg mingw-w64-ucrt-x86_64-flac
+            mingw-w64-ucrt-x86_64-libcdio-paranoia
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --workspace --no-fail-fast

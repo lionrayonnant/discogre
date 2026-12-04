@@ -63,7 +63,6 @@ pub fn opus_args(
 mod tests {
     use super::*;
     use discogre_process::CancelToken;
-    use std::process::Command;
 
     fn tags() -> Vec<(String, String)> {
         vec![
@@ -93,7 +92,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("discogre-flac-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let wav = dir.join("in.wav");
-        let st = Command::new("ffmpeg")
+        let st = discogre_process::command("ffmpeg")
             .args([
                 "-hide_banner",
                 "-loglevel",
@@ -114,11 +113,11 @@ mod tests {
         assert!(st.success());
         let out = dir.join("o.flac");
         crate::run_tool(
-            Command::new("flac").args(flac_args(&wav, &out, 5, &tags(), None)),
+            discogre_process::command("flac").args(flac_args(&wav, &out, 5, &tags(), None)),
             &CancelToken::new(),
         )
         .unwrap();
-        let export = Command::new("metaflac")
+        let export = discogre_process::command("metaflac")
             .arg("--export-tags-to=-")
             .arg(&out)
             .output()

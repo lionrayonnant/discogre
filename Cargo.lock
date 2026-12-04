@@ -657,6 +657,7 @@ dependencies = [
  "sha1",
  "thiserror",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -687,6 +688,7 @@ dependencies = [
  "serde_json",
  "thiserror",
  "tracing",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -703,6 +705,7 @@ dependencies = [
  "nix 0.29.0",
  "serde",
  "thiserror",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -773,6 +776,7 @@ dependencies = [
  "discogre-detect",
  "discogre-dvd",
  "discogre-metadata",
+ "libc",
  "nix 0.29.0",
  "png",
  "ratatui",

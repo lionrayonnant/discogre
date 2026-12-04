@@ -66,6 +66,7 @@ fn read_layers(_: &File) -> Option<(u64, bool)> {
 }
 
 /// Décode la couche 0 d'un `dvd_struct` physique.
+#[cfg(any(target_os = "linux", test))]
 fn parse_physical(buf: &[u8]) -> Option<(u64, bool)> {
     let u32_at = |o: usize| u32::from_ne_bytes(buf[o..o + 4].try_into().unwrap());
     let flags = buf[6];

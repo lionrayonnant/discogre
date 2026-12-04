@@ -3,7 +3,6 @@
 use crate::EncodeError;
 use discogre_process::{CancelToken, Stream};
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct IdetStats {
@@ -67,7 +66,7 @@ pub fn detect(
     let mut total = IdetStats::default();
     for i in 0..samples.max(1) {
         let at = duration_secs * (i as f64 + 1.0) / (samples as f64 + 1.0);
-        let mut cmd = Command::new("ffmpeg");
+        let mut cmd = discogre_process::command("ffmpeg");
         cmd.args([
             "-hide_banner",
             "-nostdin",
@@ -133,7 +132,7 @@ mod tests {
     #[test]
     fn detects_on_real_progressive_file() {
         let out = std::env::temp_dir().join(format!("discogre-idet-{}.mkv", std::process::id()));
-        let st = std::process::Command::new("ffmpeg")
+        let st = discogre_process::command("ffmpeg")
             .args([
                 "-hide_banner",
                 "-loglevel",

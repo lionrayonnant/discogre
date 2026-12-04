@@ -4,7 +4,6 @@ use crate::EncodeError;
 use discogre_process::CancelToken;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
-use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -140,7 +139,7 @@ pub fn probe(
     extra_input_args: &[String],
     cancel: &CancelToken,
 ) -> Result<MediaInfo, EncodeError> {
-    let mut cmd = Command::new("ffprobe");
+    let mut cmd = discogre_process::command("ffprobe");
     cmd.args([
         "-v",
         "error",

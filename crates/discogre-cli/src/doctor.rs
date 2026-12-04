@@ -8,21 +8,34 @@ pub struct Check {
     pub detail: String,
     /// Requis pour : "DVD", "CD", "DVD + CD".
     pub needed_for: &'static str,
-    pub install: [(&'static str, &'static str); 3],
+    pub install: Vec<(&'static str, String)>,
 }
 
+/// Conseils d'installation : distributions Linux, ou paquet MSYS2 sous Windows.
 fn hints(
-    arch: &'static str,
-    deb: &'static str,
-    fedora: &'static str,
-) -> [(&'static str, &'static str); 3] {
-    [("Arch", arch), ("Debian/Ubuntu", deb), ("Fedora", fedora)]
+    (arch, deb, fedora): (&'static str, &'static str, &'static str),
+    msys2_pkg: &str,
+) -> Vec<(&'static str, String)> {
+    if cfg!(windows) {
+        vec![(
+            "Windows",
+            format!(
+                "inclus dans l'archive discogre ; sinon MSYS2 : pacman -S mingw-w64-ucrt-x86_64-{msys2_pkg}"
+            ),
+        )]
+    } else {
+        vec![
+            ("Arch", arch.into()),
+            ("Debian/Ubuntu", deb.into()),
+            ("Fedora", fedora.into()),
+        ]
+    }
 }
 
 fn tool(
     name: &'static str,
     needed_for: &'static str,
-    install: [(&'static str, &'static str); 3],
+    install: Vec<(&'static str, String)>,
 ) -> Check {
     let path = which(name);
     Check {
@@ -37,6 +50,7 @@ fn tool(
 }
 
 /// `true` si une bibliothèque partagée est connue de l'éditeur de liens dynamique.
+#[cfg(unix)]
 fn has_shared_lib(soname_prefix: &str) -> bool {
     let from_ldconfig = std::process::Command::new("ldconfig")
         .arg("-p")
@@ -55,6 +69,26 @@ fn has_shared_lib(soname_prefix: &str) -> bool {
         .filter_map(|d| std::fs::read_dir(d).ok())
         .flat_map(|rd| rd.flatten())
         .any(|e| e.file_name().to_string_lossy().starts_with(soname_prefix))
+}
+
+#[cfg(unix)]
+fn has_dvdcss() -> bool {
+    has_shared_lib("libdvdcss.so")
+}
+
+/// libdvdcss est chargée dynamiquement par libdvdread : à côté de l'exe ou dans le `PATH`.
+#[cfg(windows)]
+fn has_dvdcss() -> bool {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()));
+    let path = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    exe_dir
+        .into_iter()
+        .chain(path)
+        .any(|d| d.join("libdvdcss-2.dll").is_file())
 }
 
 pub fn checks() -> Vec<Check> {
@@ -102,21 +136,27 @@ pub fn checks() -> Vec<Check> {
         },
         needed_for: "DVD + CD",
         install: hints(
-            "pacman -S ffmpeg",
-            "apt install ffmpeg",
-            "dnf install ffmpeg (RPM Fusion)",
+            (
+                "pacman -S ffmpeg",
+                "apt install ffmpeg",
+                "dnf install ffmpeg (RPM Fusion)",
+            ),
+            "ffmpeg",
         ),
     });
     v.push(tool(
         "ffprobe",
         "DVD + CD",
         hints(
-            "pacman -S ffmpeg",
-            "apt install ffmpeg",
-            "dnf install ffmpeg (RPM Fusion)",
+            (
+                "pacman -S ffmpeg",
+                "apt install ffmpeg",
+                "dnf install ffmpeg (RPM Fusion)",
+            ),
+            "ffmpeg",
         ),
     ));
-    let dvdcss = has_shared_lib("libdvdcss.so");
+    let dvdcss = has_dvdcss();
     v.push(Check {
         name: "libdvdcss",
         ok: dvdcss,
@@ -127,29 +167,41 @@ pub fn checks() -> Vec<Check> {
         },
         needed_for: "DVD",
         install: hints(
-            "pacman -S libdvdcss",
-            "apt install libdvd-pkg && dpkg-reconfigure libdvd-pkg",
-            "dnf install libdvdcss (RPM Fusion tainted)",
+            (
+                "pacman -S libdvdcss",
+                "apt install libdvd-pkg && dpkg-reconfigure libdvd-pkg",
+                "dnf install libdvdcss (RPM Fusion tainted)",
+            ),
+            "libdvdcss",
         ),
     });
     v.push(tool(
         "cd-paranoia",
         "CD",
         hints(
-            "pacman -S libcdio-paranoia",
-            "apt install cd-paranoia",
-            "dnf install libcdio-paranoia",
+            (
+                "pacman -S libcdio-paranoia",
+                "apt install cd-paranoia",
+                "dnf install libcdio-paranoia",
+            ),
+            "libcdio-paranoia",
         ),
     ));
     v.push(tool(
         "flac",
         "CD",
-        hints("pacman -S flac", "apt install flac", "dnf install flac"),
+        hints(
+            ("pacman -S flac", "apt install flac", "dnf install flac"),
+            "flac",
+        ),
     ));
     v.push(tool(
         "metaflac",
         "CD",
-        hints("pacman -S flac", "apt install flac", "dnf install flac"),
+        hints(
+            ("pacman -S flac", "apt install flac", "dnf install flac"),
+            "flac",
+        ),
     ));
     v
 }
@@ -161,10 +213,33 @@ pub fn report() -> bool {
         let mark = if c.ok { "✓" } else { "✗" };
         println!("{mark} {:<12} {}  [{}]", c.name, c.detail, c.needed_for);
         if !c.ok {
-            for (distro, cmd) in c.install {
+            for (distro, cmd) in &c.install {
                 println!("    {distro:<14} {cmd}");
             }
         }
     }
     checks.iter().all(|c| c.ok)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn install_hints_match_platform() {
+        let h = hints(
+            ("pacman -S flac", "apt install flac", "dnf install flac"),
+            "flac",
+        );
+        if cfg!(windows) {
+            assert_eq!(h.len(), 1);
+            assert!(h[0].1.contains("mingw-w64-ucrt-x86_64-flac"));
+        } else {
+            assert_eq!(
+                h.iter().map(|x| x.0).collect::<Vec<_>>(),
+                ["Arch", "Debian/Ubuntu", "Fedora"]
+            );
+            assert_eq!(h[0].1, "pacman -S flac");
+        }
+    }
 }

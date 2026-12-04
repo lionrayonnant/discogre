@@ -61,7 +61,7 @@ pub fn run_ffmpeg(
     cancel: &CancelToken,
     mut on_progress: impl FnMut(&EncodeProgress),
 ) -> Result<Vec<String>, EncodeError> {
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = discogre_process::command("ffmpeg");
     cmd.args(FFMPEG_GLOBAL).arg("1").args(args);
     let mut parser = ProgressParser::default();
     let out = discogre_process::run(&mut cmd, cancel, |stream, line| {

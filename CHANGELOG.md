@@ -5,6 +5,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
+- Prise en charge de Windows x86_64 : archive `discogre-<version>-windows-x86_64.zip`
+  tout-en-un (`discogre.exe`, outils, `libdvdcss-2.dll`, licences tierces),
+  détection des lecteurs (`-d D:`), `rip`/`info`/`drives`/`doctor`/`tui`/`config`,
+  notifications toast, `cd-paranoia` lancé dans le dossier de sortie.
+  Limitations : pas d'encodage matériel (VAAPI), pas de géométrie DVD, pas de rescue.
 - Commande `discogre watch` : surveillance du lecteur et rip automatique de
   chaque disque inséré (`--poll N` pour l'intervalle en secondes, défaut 5 s).
 - Notifications de fin de rip : bureau via `notify-send`

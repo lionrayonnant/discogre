@@ -1,13 +1,47 @@
-mod device;
+mod drive_path;
 mod identify;
-mod ioctl;
-mod udev;
+mod status;
+#[cfg(any(windows, test))]
+mod win_decode;
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+use linux as sys;
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+use windows as sys;
+#[cfg(not(any(target_os = "linux", windows)))]
+compile_error!("discogre ne prend en charge que Linux et Windows");
 
 use std::path::{Path, PathBuf};
 
-pub use device::OpticalDrive;
+pub use drive_path::normalize_drive;
 pub use identify::DiscType;
-pub use ioctl::DriveStatus;
+pub use status::DriveStatus;
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct OpticalDrive {
+    pub path: PathBuf,
+    pub vendor: String,
+    pub model: String,
+}
+
+impl OpticalDrive {
+    pub fn scan() -> Vec<Self> {
+        let mut v = sys::scan();
+        v.sort_by(|a, b| a.path.cmp(&b.path));
+        v
+    }
+}
+
+/// Ce que l'on sait d'un lecteur contenant un disque.
+pub(crate) struct DriveProbe {
+    pub disc_type: DiscType,
+    pub label: Option<String>,
+    pub size_bytes: u64,
+}
 
 /// Source à ripper : lecteur physique, image ISO ou dossier VIDEO_TS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -32,9 +66,16 @@ pub struct DiscInfo {
 pub enum DetectError {
     #[error("{0} introuvable")]
     NotFound(PathBuf),
-    #[error(
-        "accès refusé à {0} — ajoutez votre utilisateur au groupe du lecteur \
-         (`ls -l {0}` ; souvent `optical` ou `cdrom`) puis reconnectez-vous"
+    #[cfg_attr(
+        unix,
+        error(
+            "accès refusé à {0} — ajoutez votre utilisateur au groupe du lecteur \
+             (`ls -l {0}` ; souvent `optical` ou `cdrom`) puis reconnectez-vous"
+        )
+    )]
+    #[cfg_attr(
+        windows,
+        error("accès refusé à {0} — le lecteur est peut-être utilisé par une autre application")
     )]
     Permission(PathBuf),
     #[error("aucun disque dans {path} ({status})")]
@@ -65,7 +106,9 @@ impl DiscInfo {
     /// Pour un DVD, le type `DvdVideo` est provisoire : la présence de
     /// `VIDEO_TS` est confirmée par `discogre-dvd`.
     pub fn detect(path: &Path) -> Result<Self, DetectError> {
-        use std::os::unix::fs::FileTypeExt;
+        if sys::is_drive(path) {
+            return Self::detect_drive(path);
+        }
         let meta = std::fs::metadata(path).map_err(|e| io_err(path, e))?;
         let ft = meta.file_type();
         if ft.is_dir() {
@@ -85,10 +128,7 @@ impl DiscInfo {
         if ft.is_file() {
             return Ok(Self::file_source(path, SourceKind::Image, meta.len()));
         }
-        if !ft.is_block_device() {
-            return Err(DetectError::Unsupported(path.to_path_buf()));
-        }
-        Self::detect_drive(path)
+        Err(DetectError::Unsupported(path.to_path_buf()))
     }
 
     fn file_source(path: &Path, source: SourceKind, size: u64) -> Self {
@@ -107,72 +147,65 @@ impl DiscInfo {
     }
 
     fn detect_drive(path: &Path) -> Result<Self, DetectError> {
-        let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
-        let status = ioctl::drive_status(&f).unwrap_or(DriveStatus::NoInfo);
+        let device = normalize_drive(path).unwrap_or_else(|| path.to_path_buf());
+        let mut status = status_or_noinfo(&device)?;
+        // Lecteur en montée en vitesse : on réessaie (Windows seulement).
+        let mut retries = sys::NOT_READY_RETRIES;
+        while status == DriveStatus::NotReady && retries > 0 {
+            retries -= 1;
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            status = status_or_noinfo(&device)?;
+        }
         if matches!(
             status,
             DriveStatus::NoDisc | DriveStatus::TrayOpen | DriveStatus::NotReady
         ) {
             return Err(DetectError::NoDisc {
-                path: path.to_path_buf(),
+                path: device,
                 status,
             });
         }
-        let props = sys_name(path)
-            .and_then(|n| std::fs::read_to_string(format!("/sys/class/block/{n}/dev")).ok())
-            .and_then(|majmin| {
-                std::fs::read_to_string(format!("/run/udev/data/b{}", majmin.trim())).ok()
-            })
-            .map(|c| udev::parse(&c))
-            .unwrap_or_default();
-
-        let disc_type = match udev::classify(&props) {
-            Some(t) => t,
-            None => match ioctl::disc_status(&f) {
-                Ok(ioctl::DiscStatus::Audio) => DiscType::CdAudio,
-                Ok(ioctl::DiscStatus::Mixed) => DiscType::CdMixed,
-                // Un disque de données peut être un DVD vidéo : discogre-dvd tranchera.
-                Ok(ioctl::DiscStatus::Data) => DiscType::DataDisc,
-                Ok(ioctl::DiscStatus::Other) | Err(_) => DiscType::Unknown,
-            },
-        };
-        let size_bytes = sys_name(path)
-            .and_then(|n| std::fs::read_to_string(format!("/sys/class/block/{n}/size")).ok())
-            .and_then(|s| s.trim().parse::<u64>().ok())
-            .map(|sectors| sectors * 512)
-            .unwrap_or(0);
+        let p = sys::probe(&device).map_err(|e| io_err(&device, e))?;
         Ok(Self {
-            disc_type,
-            label: udev::label(&props),
-            size_bytes,
-            device_path: path.to_path_buf(),
+            disc_type: p.disc_type,
+            label: p.label,
+            size_bytes: p.size_bytes,
+            device_path: device,
             source: SourceKind::Drive,
             status,
         })
     }
 }
 
+/// État du lecteur ; un échec autre que « introuvable » ou « accès refusé »
+/// donne `NoInfo` (lecteurs ne gérant pas la requête), comme avant.
+fn status_or_noinfo(path: &Path) -> Result<DriveStatus, DetectError> {
+    match sys::drive_status(path) {
+        Ok(s) => Ok(s),
+        Err(e)
+            if matches!(
+                e.kind(),
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+            ) =>
+        {
+            Err(io_err(path, e))
+        }
+        Err(_) => Ok(DriveStatus::NoInfo),
+    }
+}
+
 /// État du lecteur sans exiger de disque (pour `drives` et la TUI).
 pub fn drive_status(path: &Path) -> Result<DriveStatus, DetectError> {
-    let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
-    ioctl::drive_status(&f).map_err(|e| io_err(path, e))
+    sys::drive_status(path).map_err(|e| io_err(path, e))
 }
 
 /// Éjecte le disque. Sans effet (Ok) pour une image ou un dossier.
 pub fn eject(path: &Path) -> Result<(), DetectError> {
-    use std::os::unix::fs::FileTypeExt;
-    let meta = std::fs::metadata(path).map_err(|e| io_err(path, e))?;
-    if !meta.file_type().is_block_device() {
-        return Ok(());
+    if sys::is_drive(path) {
+        return sys::eject(path).map_err(|e| io_err(path, e));
     }
-    let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
-    ioctl::eject(&f).map_err(|e| io_err(path, e))
-}
-
-/// `/dev/sr0` → `sr0` (résout les liens comme `/dev/cdrom`).
-fn sys_name(path: &Path) -> Option<String> {
-    let real = std::fs::canonicalize(path).ok()?;
-    real.file_name().map(|n| n.to_string_lossy().into_owned())
+    std::fs::metadata(path).map_err(|e| io_err(path, e))?;
+    Ok(())
 }
 
 fn dir_size(path: &Path) -> u64 {
@@ -217,6 +250,14 @@ mod tests {
     fn missing_path_is_not_found() {
         assert!(matches!(
             DiscInfo::detect(Path::new("/dev/discogre-nope")),
+            Err(DetectError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn eject_missing_path_is_not_found() {
+        assert!(matches!(
+            eject(Path::new("/discogre/nope")),
             Err(DetectError::NotFound(_))
         ));
     }

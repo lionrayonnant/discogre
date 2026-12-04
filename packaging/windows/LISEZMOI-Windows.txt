@@ -1,0 +1,54 @@
+discogre pour Windows (x86_64)
+==============================
+
+Installation : dézippez l'archive n'importe où (par exemple dans Documents).
+Tous les outils nécessaires (ffmpeg, ffprobe, flac, metaflac, cd-paranoia,
+libdvdcss) sont inclus à côté de discogre.exe ; rien d'autre à installer.
+
+Utilisation : ouvrez Windows Terminal dans le dossier dézippé (clic droit >
+« Ouvrir dans le Terminal »), puis :
+  .\discogre.exe drives        liste les lecteurs optiques
+  .\discogre.exe rip -d D:     extrait le disque du lecteur D:
+  .\discogre.exe tui           interface interactive
+  .\discogre.exe doctor        vérifie l'installation
+
+Configuration : %APPDATA%\discogre\config.toml
+
+SmartScreen peut avertir au premier lancement (exécutable non signé) :
+« Informations complémentaires » > « Exécuter quand même ».
+
+libdvdcss est incluse pour lire les DVD chiffrés (CSS) : vérifiez que ce
+contournement est légal dans votre pays avant de l'utiliser.
+
+Licences tierces et liens vers les sources : dossier licences\.
+
+Limitations : pas d'encodage matériel (GPU), pas de géométrie DVD (carte du
+disque réduite dans l'interface tui), pas de mode rescue (ddrescue).
+
+
+discogre for Windows (x86_64)
+=============================
+
+Installation: unzip the archive anywhere (for example in Documents). All
+required tools (ffmpeg, ffprobe, flac, metaflac, cd-paranoia, libdvdcss) are
+bundled next to discogre.exe; nothing else to install.
+
+Usage: open Windows Terminal in the unzipped folder (right-click >
+"Open in Terminal"), then:
+  .\discogre.exe drives        list optical drives
+  .\discogre.exe rip -d D:     rip the disc in drive D:
+  .\discogre.exe tui           interactive interface
+  .\discogre.exe doctor        check the installation
+
+Configuration: %APPDATA%\discogre\config.toml
+
+SmartScreen may warn on first launch (unsigned executable):
+"More info" > "Run anyway".
+
+libdvdcss is bundled to read encrypted (CSS) DVDs: check that circumventing
+CSS is legal in your country before using it.
+
+Third-party licences and source links: licences\ folder.
+
+Limitations: no hardware (GPU) encoding, no DVD geometry (reduced disc map in
+the tui interface), no rescue mode (ddrescue).

@@ -433,7 +433,12 @@ fn job_anim(j: &JobView) -> Anim {
 
 impl App {
     pub fn new(config: Config, device: PathBuf) -> Self {
-        let mut profiles: Vec<String> = BUILTIN_PROFILES.iter().map(|s| s.to_string()).collect();
+        // Le profil `gpu` (VAAPI) n'est pas pris en charge sous Windows.
+        let mut profiles: Vec<String> = BUILTIN_PROFILES
+            .iter()
+            .filter(|p| !(cfg!(windows) && **p == "gpu"))
+            .map(|s| s.to_string())
+            .collect();
         for p in config.profiles.keys() {
             if !profiles.contains(p) {
                 profiles.push(p.clone());
@@ -547,7 +552,8 @@ impl App {
         self.screen = Screen::Home { cursor: 0 };
     }
 
-    /// Lecteurs détectés ; la source demandée est ajoutée si ce n'est pas un lecteur listé.
+    /// Lecteurs détectés ; la source demandée est ajoutée si ce n'est pas un lecteur listé
+    /// (un chemin vide signifie « aucune source » : rien n'est ajouté).
     pub fn set_drives(&mut self, drives: Vec<OpticalDrive>) {
         self.drives = drives
             .into_iter()
@@ -557,7 +563,8 @@ impl App {
                 path: d.path,
             })
             .collect();
-        if !self.drives.iter().any(|d| d.path == self.device) {
+        if !self.device.as_os_str().is_empty() && !self.drives.iter().any(|d| d.path == self.device)
+        {
             self.drives.insert(
                 0,
                 DriveEntry {
@@ -975,6 +982,18 @@ pub(crate) mod tests {
             status: Some(DriveStatus::Ready),
         }];
         a
+    }
+
+    #[test]
+    fn no_drive_and_empty_device_gives_empty_list() {
+        // Sans lecteur détecté, la CLI passe un chemin vide.
+        let mut a = App::new(Config::default(), PathBuf::new());
+        a.set_drives(vec![]);
+        assert!(a.drives.is_empty(), "aucune entrée au chemin vide");
+        assert_eq!(a.mascot_base(Instant::now()), Anim::Dormir, "aucun disque");
+        assert!(a.on_key(key(KeyCode::Enter)).is_none());
+        assert!(a.on_key(key(KeyCode::Down)).is_none());
+        assert!(matches!(a.screen, Screen::Home { cursor: 0 }));
     }
 
     #[test]

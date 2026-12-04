@@ -4,9 +4,9 @@
   <img src="assets/mascotte/apercus/victoire.gif" alt="L'ogre, mascotte de discogre, saute de joie" width="128">
 </p>
 
-**Dévore vos disques.** Rip de DVD vidéo et de CD audio sous Linux, en ligne de
-commande ou en interface texte : insérez un disque, lancez `discogre rip`,
-récupérez un fichier propre, nommé et tagué.
+**Dévore vos disques.** Rip de DVD vidéo et de CD audio sous Linux et Windows,
+en ligne de commande ou en interface texte : insérez un disque, lancez
+`discogre rip`, récupérez un fichier propre, nommé et tagué.
 
 [![CI](https://github.com/lionrayonnant/discogre/actions/workflows/ci.yml/badge.svg)](https://github.com/lionrayonnant/discogre/actions/workflows/ci.yml)
 [![Licence : GPL-3.0-or-later](https://img.shields.io/badge/Licence-GPL--3.0--or--later-blue.svg)](LICENSE)
@@ -70,8 +70,38 @@ Le paquet est maintenu dans ce dépôt : [packaging/arch/PKGBUILD](packaging/arc
 ### Binaires précompilés
 
 À chaque tag `v*`, le workflow [release](.github/workflows/release.yml) publie
-un binaire Linux x86_64 (tarball + somme SHA-256) sur la page
+un binaire Linux x86_64 (tarball) et une archive Windows x86_64 (zip), chacun
+avec sa somme SHA-256, sur la page
 [Releases](https://github.com/lionrayonnant/discogre/releases) du dépôt.
+
+### Windows
+
+Dézipper l'archive `discogre-<version>-windows-x86_64.zip` (page
+[Releases](https://github.com/lionrayonnant/discogre/releases)) n'importe où :
+elle contient `discogre.exe`, les outils (`ffmpeg`, `ffprobe`, `flac`,
+`metaflac`, `cd-paranoia`) et `libdvdcss`. Ouvrir **Windows Terminal** dans le
+dossier dézippé et lancer :
+
+```powershell
+.\discogre.exe drives      # lecteurs optiques détectés (lettres)
+.\discogre.exe rip -d D:   # rip du disque du lecteur D:
+.\discogre.exe tui         # interface interactive
+```
+
+Le lecteur s'indique par l'option globale `-d`/`--device` ; sans `-d`, le
+premier lecteur optique détecté est utilisé. La configuration est dans
+`%APPDATA%\discogre\config.toml` (dossiers temporaires dans
+`%LOCALAPPDATA%\discogre\cache`) ; `discogre config --edit` l'ouvre dans
+Notepad.
+
+- **SmartScreen** : l'exécutable n'étant pas signé, Windows peut afficher une
+  alerte (« Autres informations » → « Exécuter quand même »).
+- **libdvdcss** : le contournement CSS des DVD chiffrés est inclus
+  (`libdvdcss-2.dll`) ; vérifiez la légalité de ce contournement dans votre
+  pays. Les licences des composants tiers sont dans `licences\`.
+- **Limitations** : pas d'encodage matériel (le profil `gpu`/VAAPI est
+  refusé), pas de géométrie DVD (carte du disque réduite en TUI) et pas de
+  rescue (`discogre-rescue` non pris en charge).
 
 ### Compilation depuis les sources
 
@@ -172,7 +202,7 @@ naming = "{artist}/{album}/{track:02} - {title}"
 tmdb_api_key = ""     # facultatif : nom et année du film, poster
 
 [notifications]
-desktop = true        # notification bureau (notify-send) à la fin d'un rip
+desktop = true        # notification bureau à la fin d'un rip (notify-send ; toast sous Windows)
 webhook_url = ""      # POST JSON à la fin d'un rip, ex. https://…/hook
 
 [profiles.ma-qualite]

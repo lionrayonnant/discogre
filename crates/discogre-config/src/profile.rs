@@ -111,13 +111,21 @@ mod tests {
         assert_eq!(r.dvd.crf, 22);
         let a = c.resolve(Some("archive"), None).unwrap();
         assert_eq!(a.dvd.codec, VideoCodec::Copy);
-        let g = c.resolve(Some("gpu"), None).unwrap();
-        assert_eq!(g.dvd.codec, VideoCodec::Av1);
-        assert_eq!(g.dvd.encoder, EncoderBackend::Vaapi);
         let s = c.resolve(None, None).unwrap();
         assert_eq!(s.dvd.codec, VideoCodec::H265);
         assert_eq!(s.dvd.crf, 20);
         assert_eq!(s.dvd.encoder, EncoderBackend::Software);
+    }
+
+    /// Le profil `gpu` repose sur VAAPI, refusé par `validate()` sous Windows :
+    /// `resolve()` le rejette donc sur cette plateforme.
+    #[cfg(not(windows))]
+    #[test]
+    fn gpu_profile_applies() {
+        let c = Config::default();
+        let g = c.resolve(Some("gpu"), None).unwrap();
+        assert_eq!(g.dvd.codec, VideoCodec::Av1);
+        assert_eq!(g.dvd.encoder, EncoderBackend::Vaapi);
     }
 
     #[test]

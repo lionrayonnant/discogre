@@ -36,14 +36,76 @@ jobs:
           sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-assets
+          name: release-assets-linux
           path: |
             discogre-*.tar.gz
             discogre-*.tar.gz.sha256
 
+  build-windows:
+    name: Archive Windows x86_64
+    runs-on: windows-2025
+    env:
+      # Build daté (la release « latest » de BtbN est réécrite chaque jour).
+      FFMPEG_BTBN_URL: https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-12-03-12-48/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-shared-9.1.zip
+      FFMPEG_BTBN_SHA256: f1e4352a347a840c363accc45c979cbafe9ce45e2bf2ed79aa774db582fd813a
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            zip unzip mingw-w64-ucrt-x86_64-rust mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-libdvdread mingw-w64-ucrt-x86_64-libdvdcss
+            mingw-w64-ucrt-x86_64-flac mingw-w64-ucrt-x86_64-libcdio-paranoia
+      - name: ffmpeg BtbN (GPL shared, dvdvideo)
+        run: |
+          set -eu
+          mkdir -p btbn
+          curl -fsSL -o btbn/ffmpeg.zip "$FFMPEG_BTBN_URL"
+          echo "$FFMPEG_BTBN_SHA256  btbn/ffmpeg.zip" | sha256sum -c -
+          unzip -q btbn/ffmpeg.zip -d btbn
+      - name: Build release
+        run: cargo build --release --locked --package discogre
+      - name: Assembler
+        run: |
+          set -eu
+          bash packaging/windows/bundle.sh "${GITHUB_REF_NAME#v}" "$(ls -d btbn/ffmpeg-n9.1-*/)bin"
+          ls -la dist/*/ dist/*/licences/
+      - name: Fumée (PATH minimal)
+        shell: pwsh
+        run: |
+          $d = (Get-ChildItem dist -Directory | Select-Object -First 1).FullName
+          $env:PATH = "C:\Windows\System32"
+          & "$d\discogre.exe" --version; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$d\discogre.exe" doctor;    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $ver = & "$d\ffmpeg.exe" -version
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not $ver[0].StartsWith("ffmpeg version n9.1")) { Write-Error "ffmpeg inattendu : $($ver[0])"; exit 1 }
+          $dem = & "$d\ffmpeg.exe" -hide_banner -demuxers
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not ($dem | Select-String dvdvideo)) { Write-Error "dvdvideo absent"; exit 1 }
+          & "$d\ffprobe.exe" -version; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$d\flac.exe" --version;     if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$d\metaflac.exe" --version; if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # cd-paranoia écrit sur stderr et peut sortir non nul : on vérifie sa sortie
+          # (une DLL manquante l'empêche de démarrer et ne produit rien de tel).
+          $cdp = (& "$d\cd-paranoia.exe" --version 2>&1 | Out-String)
+          if ($cdp -notmatch "cdparanoia|libcdio") { Write-Error "cd-paranoia inattendu : $cdp"; exit 1 }
+          $global:LASTEXITCODE = 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-windows
+          path: |
+            discogre-*.zip
+            discogre-*.zip.sha256
+
   release:
     name: Release GitHub
-    needs: build
+    needs: [build, build-windows]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -51,7 +113,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: release-assets
+          pattern: release-assets-*
+          merge-multiple: true
           path: assets
       - name: Extraire la section du CHANGELOG
         id: changelog

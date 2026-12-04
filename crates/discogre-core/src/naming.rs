@@ -56,11 +56,21 @@ pub fn render(template: &str, vars: &Vars, extension: Option<&str>) -> PathBuf {
             if let Some(ext) = extension {
                 let ext_len = ext.len() + 1;
                 let stem = truncate_bytes(&part, MAX_COMPONENT.saturating_sub(ext_len));
-                path.push(format!("{stem}.{ext}"));
+                let file = format!("{stem}.{ext}");
+                path.push(if cfg!(windows) {
+                    windows_safe(&file)
+                } else {
+                    file
+                });
                 continue;
             }
         }
-        path.push(truncate_bytes(&part, MAX_COMPONENT));
+        let part = truncate_bytes(&part, MAX_COMPONENT);
+        path.push(if cfg!(windows) {
+            windows_safe(&part)
+        } else {
+            part
+        });
     }
     path
 }
@@ -127,6 +137,27 @@ fn clean_component(c: &str) -> String {
     match s {
         "" | "." | ".." => String::new(),
         s => s.to_string(),
+    }
+}
+
+/// Noms de périphériques réservés par Windows, avec ou sans extension.
+const RESERVED: [&str; 22] = [
+    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+];
+
+/// Rend un composant créable sous Windows : sans point ni espace final, et
+/// suffixé `_` s'il s'agit d'un nom réservé. Appliquée après troncature.
+fn windows_safe(s: &str) -> String {
+    let s = s.trim_end_matches(['.', ' ']);
+    if s.is_empty() {
+        return "_".into();
+    }
+    let (stem, ext) = s.find('.').map_or((s, ""), |i| (&s[..i], &s[i..]));
+    if RESERVED.iter().any(|r| r.eq_ignore_ascii_case(stem)) {
+        format!("{stem}_{ext}")
+    } else {
+        s.to_string()
     }
 }
 
@@ -209,6 +240,18 @@ mod tests {
         let name = p.file_name().unwrap().to_str().unwrap();
         assert!(name.len() <= MAX_COMPONENT);
         assert!(name.ends_with(".mkv"));
+    }
+
+    #[test]
+    fn windows_safe_reserved_and_trailing() {
+        assert_eq!(windows_safe("CON"), "CON_");
+        assert_eq!(windows_safe("aux.mkv"), "aux_.mkv");
+        assert_eq!(windows_safe("Lpt1"), "Lpt1_");
+        assert_eq!(windows_safe("COM10"), "COM10");
+        assert_eq!(windows_safe("R.E.M."), "R.E.M");
+        assert_eq!(windows_safe("Titre. "), "Titre");
+        assert_eq!(windows_safe("Console"), "Console");
+        assert_eq!(windows_safe("..."), "_");
     }
 
     #[test]
