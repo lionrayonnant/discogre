@@ -1,5 +1,6 @@
 mod drive_path;
 mod identify;
+mod image;
 mod status;
 #[cfg(any(windows, test))]
 mod win_decode;
@@ -41,6 +42,12 @@ pub(crate) struct DriveProbe {
     pub disc_type: DiscType,
     pub label: Option<String>,
     pub size_bytes: u64,
+}
+pub use image::{ImageCopy, copy_to_image, volume_bytes};
+
+/// Disque protégé par CSS ? `None` si le lecteur ne le dit pas.
+pub fn css_protected(path: &Path) -> Option<bool> {
+    sys::css_protected(path)
 }
 
 /// Source à ripper : lecteur physique, image ISO ou dossier VIDEO_TS.
@@ -87,6 +94,8 @@ pub enum DetectError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("opération annulée")]
+    Cancelled,
 }
 
 fn io_err(path: &Path, e: std::io::Error) -> DetectError {

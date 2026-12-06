@@ -15,6 +15,9 @@ pub struct Capabilities {
     pub h264_vaapi: bool,
     pub hevc_vaapi: bool,
     pub av1_vaapi: bool,
+    pub h264_nvenc: bool,
+    pub hevc_nvenc: bool,
+    pub av1_nvenc: bool,
 }
 
 fn stdout_of(args: &[&str]) -> Option<String> {
@@ -84,6 +87,9 @@ pub fn parse(version_out: &str, demuxers: &str, encoders: &str) -> Capabilities 
         h264_vaapi: has(encoders, "h264_vaapi"),
         hevc_vaapi: has(encoders, "hevc_vaapi"),
         av1_vaapi: has(encoders, "av1_vaapi"),
+        h264_nvenc: has(encoders, "h264_nvenc"),
+        hevc_nvenc: has(encoders, "hevc_nvenc"),
+        av1_nvenc: has(encoders, "av1_nvenc"),
         version,
     }
 }

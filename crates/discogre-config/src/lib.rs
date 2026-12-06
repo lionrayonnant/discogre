@@ -82,6 +82,11 @@ pub struct DvdConfig {
     pub ocr_languages: Vec<String>,
     pub container: Container,
     pub naming: String,
+    /// Copie d'abord le disque en image ISO (lecture par blocs de 1 Mo), puis
+    /// extrait le titre de l'image. Sous Windows, la lecture directe du lecteur
+    /// se fait secteur par secteur (2 Ko) et plafonne vers 1x ; activé par
+    /// défaut sous Windows. Ignoré pour un disque chiffré (CSS).
+    pub copy_to_image: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -377,6 +382,7 @@ impl Default for DvdConfig {
             ocr_languages: vec!["fra".to_string(), "eng".to_string()],
             container: Container::Mkv,
             naming: "{title} ({year})/{title} ({year})".to_string(),
+            copy_to_image: cfg!(windows),
         }
     }
 }

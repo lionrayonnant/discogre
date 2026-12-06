@@ -31,15 +31,20 @@ pub fn deinterlace_filter(method: DeinterlaceMethod) -> String {
 
 fn video_out(cfg: &Config, deinterlace: bool) -> VideoOut {
     let d = &cfg.dvd;
-    let vaapi = d.encoder == EncoderBackend::Vaapi;
-    let (encoder, preset) = match (d.codec, vaapi) {
+    use EncoderBackend::{Nvenc, Software, Vaapi};
+    let vaapi = d.encoder == Vaapi;
+    let nvenc = d.speed.nvenc_preset().to_string();
+    let (encoder, preset) = match (d.codec, d.encoder) {
         (VideoCodec::Copy, _) => return VideoOut::Copy,
-        (VideoCodec::H265, false) => ("libx265", d.speed.x26x_name().to_string()),
-        (VideoCodec::H264, false) => ("libx264", d.speed.x26x_name().to_string()),
-        (VideoCodec::Av1, false) => ("libsvtav1", d.speed.svtav1_preset().to_string()),
-        (VideoCodec::H265, true) => ("hevc_vaapi", String::new()),
-        (VideoCodec::H264, true) => ("h264_vaapi", String::new()),
-        (VideoCodec::Av1, true) => ("av1_vaapi", String::new()),
+        (VideoCodec::H265, Software) => ("libx265", d.speed.x26x_name().to_string()),
+        (VideoCodec::H264, Software) => ("libx264", d.speed.x26x_name().to_string()),
+        (VideoCodec::Av1, Software) => ("libsvtav1", d.speed.svtav1_preset().to_string()),
+        (VideoCodec::H265, Vaapi) => ("hevc_vaapi", String::new()),
+        (VideoCodec::H264, Vaapi) => ("h264_vaapi", String::new()),
+        (VideoCodec::Av1, Vaapi) => ("av1_vaapi", String::new()),
+        (VideoCodec::H265, Nvenc) => ("hevc_nvenc", nvenc),
+        (VideoCodec::H264, Nvenc) => ("h264_nvenc", nvenc),
+        (VideoCodec::Av1, Nvenc) => ("av1_nvenc", nvenc),
     };
     VideoOut::Encode {
         encoder: encoder.into(),

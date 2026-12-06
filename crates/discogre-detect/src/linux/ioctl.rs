@@ -67,3 +67,18 @@ pub fn eject(f: &File) -> std::io::Result<()> {
     }
     Ok(())
 }
+
+/// `struct dvd_struct` (linux/cdrom.h) : 2056 octets.
+#[repr(C)]
+pub struct DvdStruct([u8; 2056]);
+nix::ioctl_readwrite_bad!(dvd_read_struct, 0x5390, DvdStruct);
+
+/// Protection du disque (`DVD_STRUCT_COPYRIGHT`) : `Some(true)` si CSS.
+pub fn css_protected(f: &File) -> Option<bool> {
+    let mut s = DvdStruct([0; 2056]);
+    s.0[0] = 1; // DVD_STRUCT_COPYRIGHT, couche 0
+    // SAFETY: tampon de la taille de `dvd_struct`, valide pendant l'appel.
+    unsafe { dvd_read_struct(f.as_raw_fd(), &mut s) }.ok()?;
+    // `struct dvd_copyright` : type, layer_num, cpst, rmi.
+    Some(s.0[2] != 0)
+}

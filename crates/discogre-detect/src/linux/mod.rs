@@ -66,3 +66,13 @@ fn sys_name(path: &Path) -> Option<String> {
     let real = std::fs::canonicalize(path).ok()?;
     real.file_name().map(|n| n.to_string_lossy().into_owned())
 }
+
+/// Ouverture bloquante pour la lecture des secteurs (copie en image).
+pub fn open_for_read(path: &Path) -> io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+pub fn css_protected(path: &Path) -> Option<bool> {
+    let f = ioctl::open(path).ok()?;
+    ioctl::css_protected(&f)
+}

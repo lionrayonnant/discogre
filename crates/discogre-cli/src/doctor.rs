@@ -125,6 +125,9 @@ pub fn checks() -> Vec<Check> {
                     ("h264_vaapi", c.h264_vaapi),
                     ("hevc_vaapi", c.hevc_vaapi),
                     ("av1_vaapi", c.av1_vaapi),
+                    ("h264_nvenc", c.h264_nvenc),
+                    ("hevc_nvenc", c.hevc_nvenc),
+                    ("av1_nvenc", c.av1_nvenc),
                 ]
                 .iter()
                 .filter(|(_, ok)| *ok)

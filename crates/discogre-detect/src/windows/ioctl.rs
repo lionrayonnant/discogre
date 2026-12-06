@@ -17,6 +17,8 @@ pub const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
 pub const IOCTL_CDROM_READ_TOC: u32 = 0x0002_4000;
 pub const IOCTL_CDROM_GET_CONFIGURATION: u32 = 0x0002_4058;
 pub const IOCTL_DISK_GET_LENGTH_INFO: u32 = 0x0007_405C;
+// CTL_CODE(FILE_DEVICE_DVD, 0x0450, METHOD_BUFFERED, FILE_READ_ACCESS).
+pub const IOCTL_DVD_READ_STRUCTURE: u32 = 0x0033_5140;
 
 /// Ouvre `\\.\D:` (`drive` déjà normalisé). `write` : accès lecture+écriture.
 pub fn open(drive: &Path, write: bool) -> io::Result<OwnedHandle> {

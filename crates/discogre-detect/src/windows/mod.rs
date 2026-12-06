@@ -140,6 +140,24 @@ pub fn eject(path: &Path) -> io::Result<()> {
     ioctl(&h, IOCTL_STORAGE_EJECT_MEDIA, &[], &mut []).map(|_| ())
 }
 
+/// Volume brut `\\.\D:` en lecture (secteurs alignés), pour la copie en image.
+pub fn open_for_read(path: &Path) -> io::Result<std::fs::File> {
+    open(&drive_of(path)?, false).map(std::fs::File::from)
+}
+
+/// Protection du disque (`DvdCopyrightDescriptor`) : `Some(true)` si CSS.
+pub fn css_protected(path: &Path) -> Option<bool> {
+    let h = open(&drive_of(path).ok()?, false).ok()?;
+    // DVD_READ_STRUCTURE : BlockByteOffset (8), Format (4) = DvdCopyrightDescriptor,
+    // SessionId (4), LayerNumber (1), alignement → 24 octets.
+    let mut query = [0u8; 24];
+    query[8] = 1;
+    // DVD_DESCRIPTOR_HEADER (4) + DVD_COPYRIGHT_DESCRIPTOR (4).
+    let mut out = [0u8; 8];
+    ioctl(&h, IOCTL_DVD_READ_STRUCTURE, &query, &mut out).ok()?;
+    Some(out[4] != 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
