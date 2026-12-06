@@ -9,6 +9,7 @@ links = "dvdread"
 
 [build-dependencies]
 pkg-config = "0.3"
+vcpkg = "0.2"
 
 [lints]
 workspace = true

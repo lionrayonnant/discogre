@@ -226,11 +226,15 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
 
     // --- Étape 1 : remux sans perte
     ctx.check_cancel()?;
+    check_dvd_tools()?;
     ctx.stage(Stage::Extract);
+    let image = copy_disc_image(job, work, ctx)?;
+    // L'image copiée remplace le lecteur, déjà libéré (et éjecté).
+    let source = image.as_deref().unwrap_or(&job.source);
     let remux = work.join("title.mkv");
     ctx.progress(0, 0, "ouverture du DVD (récupération des clés CSS)");
-    let maps = remux_maps(job, ctx);
-    let args = discogre_dvd::remux_args(&job.source, title.index, &remux, &maps, &metadata);
+    let maps = remux_maps(job, source, ctx);
+    let args = discogre_dvd::remux_args(source, title.index, &remux, &maps, &metadata);
     let total = title.duration_secs.max(1.0) as u64;
     let map = crate::DiscMap::new(title, job.geometry);
     let map_secs = map
@@ -238,7 +242,7 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
         .map(|m| m.total_secs())
         .filter(|s| *s > 0.0)
         .unwrap_or(title.duration_secs.max(1.0));
-    if let Some(m) = map {
+    if let (Some(m), None) = (map, &image) {
         ctx.disc_map(m);
     }
     discogre_encode::run_ffmpeg(&args, ctx.cancel, |p| {
@@ -247,19 +251,28 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
             total,
             format!("titre {} — {:.1}x", title.index, p.speed),
         );
-        ctx.disc_read(p.out_time_secs / map_secs);
+        if image.is_none() {
+            ctx.disc_read(p.out_time_secs / map_secs);
+        }
     })
     .map_err(map_extract_error)?;
-    ctx.disc_read(1.0);
 
-    if job.eject && job.source_kind == SourceKind::Drive {
-        if let Err(e) = discogre_detect::eject(&job.source) {
-            ctx.warn(format!("éjection impossible : {e}"));
-        }
+    if image.is_none() {
+        ctx.disc_read(1.0);
+        release_drive(job, ctx);
+    } else if let Some(iso) = &image {
+        // L'image n'est plus utile : place libérée avant l'encodage.
+        let _ = std::fs::remove_file(iso);
     }
-    ctx.drive_released();
 
-    let src = discogre_encode::probe(&remux, &[], ctx.cancel)?;
+    // ffmpeg peut sortir sans erreur après une lecture interrompue : le fichier
+    // extrait est alors vide ou tronqué, et ne doit pas partir à l'encodage.
+    let src = discogre_encode::probe(&remux, &[], ctx.cancel).map_err(|e| {
+        CoreError::Extraction(format!(
+            "le fichier extrait est illisible ({e}) — lecture du disque interrompue \
+             (disque rayé ou lecteur déconnecté ?)"
+        ))
+    })?;
     check_remux(&src, title, ctx)?;
 
     // --- Étape 2 : encodage
@@ -335,10 +348,119 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
     Ok(delivered)
 }
 
+/// Éjecte le disque si demandé et signale que le lecteur est libre.
+fn release_drive(job: &DvdJob, ctx: &Ctx) {
+    if job.eject && job.source_kind == SourceKind::Drive {
+        if let Err(e) = discogre_detect::eject(&job.source) {
+            ctx.warn(format!("éjection impossible : {e}"));
+        }
+    }
+    ctx.drive_released();
+}
+
+/// Copie le disque en image ISO par blocs de 1 Mo (`dvd.copy_to_image`).
+/// `None` : lecture directe du lecteur (option désactivée, image, disque
+/// chiffré, taille inconnue ou place insuffisante).
+fn copy_disc_image(job: &DvdJob, work: &WorkDir, ctx: &Ctx) -> Result<Option<PathBuf>, CoreError> {
+    if !job.config.dvd.copy_to_image || job.source_kind != SourceKind::Drive {
+        return Ok(None);
+    }
+    // Les secteurs chiffrés ne se lisent pas tels quels : libdvdcss doit
+    // négocier avec le lecteur, ce que seule la lecture directe permet.
+    match discogre_detect::css_protected(&job.source) {
+        Some(false) => {}
+        Some(true) => {
+            ctx.log("disque chiffré (CSS) : lecture directe, sans copie préalable");
+            return Ok(None);
+        }
+        None => {
+            ctx.log("protection du disque inconnue : lecture directe");
+            return Ok(None);
+        }
+    }
+    let disc_bytes = match discogre_detect::volume_bytes(&job.source) {
+        Ok(b) => b,
+        Err(e) => {
+            ctx.warn(format!(
+                "copie du disque impossible ({e}) : lecture directe"
+            ));
+            return Ok(None);
+        }
+    };
+    let title_bytes = job.title.size_bytes.max(1);
+    if let Err(e) = space::ensure_space(work.path(), disc_bytes + title_bytes + title_bytes / 10) {
+        ctx.warn(format!("{e} : lecture directe, sans copie du disque"));
+        return Ok(None);
+    }
+
+    let iso = work.join("disc.iso");
+    let start = std::time::Instant::now();
+    let mib = |sectors: u64| (sectors * DVD_SECTOR) >> 20;
+    let report = discogre_detect::copy_to_image(&job.source, &iso, |done, total| {
+        let secs = start.elapsed().as_secs_f64().max(0.001);
+        ctx.progress(
+            mib(done),
+            mib(total),
+            format!("copie du disque — {:.1} Mo/s", mib(done) as f64 / secs),
+        );
+        ctx.disc_read(done as f64 / total as f64);
+        !ctx.cancel.is_cancelled()
+    })
+    .map_err(|e| match e {
+        discogre_detect::DetectError::Cancelled => CoreError::Cancelled,
+        e => CoreError::Extraction(format!("copie du disque : {e}")),
+    })?;
+    let secs = start.elapsed().as_secs_f64().max(0.001);
+    ctx.log(format!(
+        "disque copié : {} Mo en {:.0} s ({:.1} Mo/s)",
+        mib(report.sectors),
+        secs,
+        mib(report.sectors) as f64 / secs
+    ));
+    if report.bad_sectors > 0 {
+        ctx.warn(format!(
+            "{} secteur(s) illisible(s) remplacé(s) par des zéros : défauts possibles à l'image",
+            report.bad_sectors
+        ));
+    }
+    ctx.disc_read(1.0);
+    release_drive(job, ctx);
+    Ok(Some(iso))
+}
+
+/// Taille d'un secteur DVD.
+const DVD_SECTOR: u64 = 2048;
+
+/// ffmpeg (extraction) et ffprobe (sonde) doivent tous deux connaître le
+/// démuxeur `dvdvideo`. Deux installations différentes dans le `PATH` donnent
+/// sinon des échecs obscurs (« Unknown input format: dvdvideo »).
+fn check_dvd_tools() -> Result<(), CoreError> {
+    let ffmpeg_ok = discogre_encode::capabilities().is_some_and(|c| c.dvdvideo);
+    let ffprobe_ok = discogre_encode::ffprobe_dvdvideo().unwrap_or(false);
+    let missing: Vec<String> = [("ffmpeg", ffmpeg_ok), ("ffprobe", ffprobe_ok)]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(tool, _)| match discogre_process::which(tool) {
+            Some(p) => format!("{tool} ({})", p.display()),
+            None => format!("{tool} (introuvable)"),
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(CoreError::Extraction(format!(
+        "{} ne sait pas lire les DVD (démuxeur dvdvideo absent). Installez un ffmpeg \
+         récent compilé avec libdvdnav, ffmpeg et ffprobe de la même installation ; \
+         si vous venez de modifier le PATH, ouvrez un nouveau terminal. \
+         `discogre doctor` vérifie l'installation.",
+        missing.join(" et ")
+    )))
+}
+
 /// Flux à copier : vidéo, audio, et une seule variante de chaque sous-titre
 /// (ffmpeg expose aussi les variantes letterbox/pan-scan des titres 16:9).
 /// Vide (= tout copier) si la sonde de la source échoue.
-fn remux_maps(job: &DvdJob, ctx: &Ctx) -> Vec<String> {
+fn remux_maps(job: &DvdJob, source: &Path, ctx: &Ctx) -> Vec<String> {
     let input = [
         "-f".to_string(),
         "dvdvideo".into(),
@@ -347,7 +469,7 @@ fn remux_maps(job: &DvdJob, ctx: &Ctx) -> Vec<String> {
         "-angle".into(),
         "1".into(),
     ];
-    let probe = match discogre_encode::probe(&job.source, &input, ctx.cancel) {
+    let probe = match discogre_encode::probe(source, &input, ctx.cancel) {
         Ok(p) => p,
         Err(e) => {
             ctx.warn(format!(

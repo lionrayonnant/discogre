@@ -4,8 +4,20 @@
 use crate::DvdError;
 use libdvdread_sys as ffi;
 use std::ffi::{CStr, CString};
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+
+/// Octets du chemin passés à `DVDOpen` : bruts sous Unix, UTF-8 sous Windows
+/// (libdvdread les convertit en UTF-16 ; `E:` désigne le lecteur).
+#[cfg(unix)]
+fn path_bytes(path: &Path) -> Option<Vec<u8>> {
+    use std::os::unix::ffi::OsStrExt;
+    Some(path.as_os_str().as_bytes().to_vec())
+}
+
+#[cfg(windows)]
+fn path_bytes(path: &Path) -> Option<Vec<u8>> {
+    path.to_str().map(|s| s.as_bytes().to_vec())
+}
 use std::ptr::NonNull;
 
 /// Disque ouvert (périphérique, image ISO ou dossier).
@@ -22,8 +34,9 @@ const MAX_IFO: usize = 16 * 1024 * 1024;
 
 impl Reader {
     pub fn open(path: &Path) -> Result<Self, DvdError> {
-        let c = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| DvdError::Open(format!("chemin invalide : {}", path.display())))?;
+        let c = path_bytes(path)
+            .and_then(|b| CString::new(b).ok())
+            .ok_or_else(|| DvdError::Open(format!("chemin invalide : {}", path.display())))?;
         // SAFETY: `c` est une chaîne C valide pour la durée de l'appel.
         let ptr = unsafe { ffi::DVDOpen(c.as_ptr()) };
         NonNull::new(ptr).map(|ptr| Self { ptr }).ok_or_else(|| {

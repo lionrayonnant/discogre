@@ -65,6 +65,19 @@ impl Speed {
             Self::Veryslow => 2,
         }
     }
+
+    /// Preset NVENC (`p1` = le plus rapide, `p7` = la meilleure qualité).
+    pub fn nvenc_preset(self) -> &'static str {
+        match self {
+            Self::Ultrafast => "p1",
+            Self::Superfast => "p2",
+            Self::Veryfast => "p3",
+            Self::Faster | Self::Fast => "p4",
+            Self::Medium => "p5",
+            Self::Slow => "p6",
+            Self::Slower | Self::Veryslow => "p7",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -91,12 +104,14 @@ impl Container {
     }
 }
 
-/// Moteur d'encodage vidéo : logiciel (x264/x265/SVT-AV1) ou GPU via VAAPI.
+/// Moteur d'encodage vidéo : logiciel (x264/x265/SVT-AV1), GPU via VAAPI
+/// (Linux, Intel/AMD) ou NVENC (cartes NVIDIA, Linux et Windows).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum EncoderBackend {
     Software,
     Vaapi,
+    Nvenc,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

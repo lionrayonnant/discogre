@@ -21,6 +21,13 @@ pub fn unique_path(p: &Path) -> PathBuf {
         .unwrap_or_else(|| p.to_path_buf())
 }
 
+/// Code d'erreur d'un `rename` entre deux systèmes de fichiers.
+#[cfg(unix)]
+const CROSS_DEVICE: i32 = nix::errno::Errno::EXDEV as i32;
+/// `ERROR_NOT_SAME_DEVICE` : déplacement d'un lecteur à un autre.
+#[cfg(windows)]
+const CROSS_DEVICE: i32 = 17;
+
 /// Déplace `src` vers `dest` (ou un nom libre dérivé), en créant les dossiers.
 /// Copie puis supprime si les deux chemins sont sur des systèmes de fichiers différents.
 pub fn move_unique(src: &Path, dest: &Path) -> std::io::Result<PathBuf> {
@@ -30,7 +37,7 @@ pub fn move_unique(src: &Path, dest: &Path) -> std::io::Result<PathBuf> {
     let target = unique_path(dest);
     match std::fs::rename(src, &target) {
         Ok(()) => Ok(target),
-        Err(e) if e.raw_os_error() == Some(nix::errno::Errno::EXDEV as i32) => {
+        Err(e) if e.raw_os_error() == Some(CROSS_DEVICE) => {
             let partial = target.with_extension("partial");
             std::fs::copy(src, &partial)?;
             std::fs::rename(&partial, &target)?;

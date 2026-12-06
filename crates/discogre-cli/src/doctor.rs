@@ -36,7 +36,31 @@ fn tool(
     }
 }
 
+/// libdvdcss présente : DLL à côté de l'exécutable ou dans le `PATH` sous Windows
+/// (la libdvdread de vcpkg est liée à `dvdcss-2.dll`).
+#[cfg(windows)]
+fn has_dvdcss() -> bool {
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(std::path::Path::to_path_buf));
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    exe_dir
+        .into_iter()
+        .chain(std::env::split_paths(&path))
+        .any(|d| {
+            ["dvdcss-2.dll", "libdvdcss-2.dll"]
+                .iter()
+                .any(|n| d.join(n).is_file())
+        })
+}
+
+#[cfg(unix)]
+fn has_dvdcss() -> bool {
+    has_shared_lib("libdvdcss.so")
+}
+
 /// `true` si une bibliothèque partagée est connue de l'éditeur de liens dynamique.
+#[cfg(unix)]
 fn has_shared_lib(soname_prefix: &str) -> bool {
     let from_ldconfig = std::process::Command::new("ldconfig")
         .arg("-p")
@@ -91,6 +115,9 @@ pub fn checks() -> Vec<Check> {
                     ("h264_vaapi", c.h264_vaapi),
                     ("hevc_vaapi", c.hevc_vaapi),
                     ("av1_vaapi", c.av1_vaapi),
+                    ("h264_nvenc", c.h264_nvenc),
+                    ("hevc_nvenc", c.hevc_nvenc),
+                    ("av1_nvenc", c.av1_nvenc),
                 ]
                 .iter()
                 .filter(|(_, ok)| *ok)
@@ -107,7 +134,7 @@ pub fn checks() -> Vec<Check> {
             "dnf install ffmpeg (RPM Fusion)",
         ),
     });
-    v.push(tool(
+    let mut ffprobe = tool(
         "ffprobe",
         "DVD + CD",
         hints(
@@ -115,8 +142,16 @@ pub fn checks() -> Vec<Check> {
             "apt install ffmpeg",
             "dnf install ffmpeg (RPM Fusion)",
         ),
-    ));
-    let dvdcss = has_shared_lib("libdvdcss.so");
+    );
+    // ffprobe peut venir d'une autre installation que ffmpeg (PATH).
+    if ffprobe.ok && discogre_encode::ffprobe_dvdvideo() == Some(false) {
+        ffprobe.ok = false;
+        ffprobe
+            .detail
+            .push_str(" — démuxeur dvdvideo absent (autre installation que ffmpeg ?)");
+    }
+    v.push(ffprobe);
+    let dvdcss = has_dvdcss();
     v.push(Check {
         name: "libdvdcss",
         ok: dvdcss,

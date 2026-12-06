@@ -1,13 +1,22 @@
 mod device;
 mod identify;
+mod image;
 mod ioctl;
+#[cfg(unix)]
 mod udev;
 
 use std::path::{Path, PathBuf};
 
 pub use device::OpticalDrive;
 pub use identify::DiscType;
+pub use image::{ImageCopy, copy_to_image, volume_bytes};
 pub use ioctl::DriveStatus;
+
+/// Disque protégé par CSS ? `None` si le lecteur ne le dit pas.
+pub fn css_protected(path: &Path) -> Option<bool> {
+    let f = ioctl::open(path).ok()?;
+    ioctl::css_protected(&f)
+}
 
 /// Source à ripper : lecteur physique, image ISO ou dossier VIDEO_TS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -46,6 +55,8 @@ pub enum DetectError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("opération annulée")]
+    Cancelled,
 }
 
 fn io_err(path: &Path, e: std::io::Error) -> DetectError {
@@ -65,7 +76,11 @@ impl DiscInfo {
     /// Pour un DVD, le type `DvdVideo` est provisoire : la présence de
     /// `VIDEO_TS` est confirmée par `discogre-dvd`.
     pub fn detect(path: &Path) -> Result<Self, DetectError> {
-        use std::os::unix::fs::FileTypeExt;
+        // Sous Windows, `E:` se lit aussi comme un dossier : le lecteur d'abord.
+        #[cfg(windows)]
+        if ioctl::is_drive(path) {
+            return Self::detect_drive(path);
+        }
         let meta = std::fs::metadata(path).map_err(|e| io_err(path, e))?;
         let ft = meta.file_type();
         if ft.is_dir() {
@@ -85,7 +100,7 @@ impl DiscInfo {
         if ft.is_file() {
             return Ok(Self::file_source(path, SourceKind::Image, meta.len()));
         }
-        if !ft.is_block_device() {
+        if !is_block_device(&ft) {
             return Err(DetectError::Unsupported(path.to_path_buf()));
         }
         Self::detect_drive(path)
@@ -106,6 +121,44 @@ impl DiscInfo {
         }
     }
 
+    #[cfg(windows)]
+    fn detect_drive(path: &Path) -> Result<Self, DetectError> {
+        let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
+        let status = ioctl::drive_status(&f).unwrap_or(DriveStatus::NoInfo);
+        if matches!(
+            status,
+            DriveStatus::NoDisc | DriveStatus::TrayOpen | DriveStatus::NotReady
+        ) {
+            return Err(DetectError::NoDisc {
+                path: path.to_path_buf(),
+                status,
+            });
+        }
+        let letter = ioctl::drive_letter(path).ok_or_else(|| DetectError::NotFound(path.into()))?;
+        let root = PathBuf::from(format!("{letter}:\\"));
+        let disc_type = if root.join("BDMV").is_dir() {
+            DiscType::BluRay
+        } else if root.join("VIDEO_TS").is_dir() {
+            DiscType::DvdVideo
+        } else {
+            match ioctl::disc_status(&f) {
+                Ok(ioctl::DiscStatus::Audio) => DiscType::CdAudio,
+                Ok(ioctl::DiscStatus::Mixed) => DiscType::CdMixed,
+                Ok(ioctl::DiscStatus::Data) => DiscType::DataDisc,
+                Ok(ioctl::DiscStatus::Other) | Err(_) => DiscType::Unknown,
+            }
+        };
+        Ok(Self {
+            disc_type,
+            label: ioctl::volume_label(letter),
+            size_bytes: ioctl::media_size(letter),
+            device_path: path.to_path_buf(),
+            source: SourceKind::Drive,
+            status,
+        })
+    }
+
+    #[cfg(unix)]
     fn detect_drive(path: &Path) -> Result<Self, DetectError> {
         let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
         let status = ioctl::drive_status(&f).unwrap_or(DriveStatus::NoInfo);
@@ -160,16 +213,36 @@ pub fn drive_status(path: &Path) -> Result<DriveStatus, DetectError> {
 
 /// Éjecte le disque. Sans effet (Ok) pour une image ou un dossier.
 pub fn eject(path: &Path) -> Result<(), DetectError> {
-    use std::os::unix::fs::FileTypeExt;
-    let meta = std::fs::metadata(path).map_err(|e| io_err(path, e))?;
-    if !meta.file_type().is_block_device() {
+    #[cfg(unix)]
+    {
+        let meta = std::fs::metadata(path).map_err(|e| io_err(path, e))?;
+        if !is_block_device(&meta.file_type()) {
+            return Ok(());
+        }
+    }
+    #[cfg(windows)]
+    if !ioctl::is_drive(path) {
         return Ok(());
     }
     let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
     ioctl::eject(&f).map_err(|e| io_err(path, e))
 }
 
+#[cfg(unix)]
+fn is_block_device(ft: &std::fs::FileType) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+    ft.is_block_device()
+}
+
+/// Sous Windows, un lecteur n'apparaît jamais comme fichier spécial : il est
+/// reconnu par sa lettre (`ioctl::is_drive`).
+#[cfg(windows)]
+fn is_block_device(_: &std::fs::FileType) -> bool {
+    false
+}
+
 /// `/dev/sr0` → `sr0` (résout les liens comme `/dev/cdrom`).
+#[cfg(unix)]
 fn sys_name(path: &Path) -> Option<String> {
     let real = std::fs::canonicalize(path).ok()?;
     real.file_name().map(|n| n.to_string_lossy().into_owned())

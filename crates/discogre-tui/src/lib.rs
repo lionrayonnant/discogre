@@ -41,10 +41,64 @@ where
 
 /// Redirige stderr (bibliothèques C, journaux) vers un fichier pendant la
 /// session : toute écriture directe sur le terminal corromprait l'affichage.
+#[cfg(unix)]
 struct StderrRedirect {
     saved: Option<std::os::fd::OwnedFd>,
 }
 
+/// Windows : redirection du descripteur 2 du CRT (celui qu'utilisent les
+/// bibliothèques C comme libdvdread).
+#[cfg(windows)]
+struct StderrRedirect {
+    saved: Option<libc::c_int>,
+}
+
+#[cfg(windows)]
+impl StderrRedirect {
+    fn to(path: &std::path::Path) -> Self {
+        use std::os::windows::io::IntoRawHandle;
+        let saved = (|| {
+            if let Some(dir) = path.parent() {
+                std::fs::create_dir_all(dir).ok()?;
+            }
+            let log = std::fs::File::create(path).ok()?;
+            // SAFETY: `_open_osfhandle` prend possession du handle ; les
+            // descripteurs sont fermés une seule fois.
+            unsafe {
+                let fd = libc::open_osfhandle(log.into_raw_handle() as libc::intptr_t, 0);
+                if fd < 0 {
+                    return None;
+                }
+                let saved = libc::dup(2);
+                let ok = saved >= 0 && libc::dup2(fd, 2) == 0;
+                libc::close(fd);
+                if !ok {
+                    if saved >= 0 {
+                        libc::close(saved);
+                    }
+                    return None;
+                }
+                Some(saved)
+            }
+        })();
+        Self { saved }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StderrRedirect {
+    fn drop(&mut self) {
+        if let Some(fd) = self.saved.take() {
+            // SAFETY: `fd` vient de `_dup` et n'a pas encore été fermé.
+            unsafe {
+                libc::dup2(fd, 2);
+                libc::close(fd);
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
 impl StderrRedirect {
     fn to(path: &std::path::Path) -> Self {
         use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
@@ -62,6 +116,7 @@ impl StderrRedirect {
     }
 }
 
+#[cfg(unix)]
 impl Drop for StderrRedirect {
     fn drop(&mut self) {
         use std::os::fd::AsRawFd;

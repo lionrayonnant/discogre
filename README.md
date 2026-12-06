@@ -79,6 +79,24 @@ un binaire Linux x86_64 (tarball + somme SHA-256) sur la page
 cargo install --path crates/discogre-cli
 ```
 
+### Windows (expérimental)
+
+Compilation MSVC avec libdvdread fournie par [vcpkg](https://vcpkg.io) :
+
+```powershell
+vcpkg install libdvdread:x64-windows
+$env:VCPKG_ROOT = "C:\chemin\vers\vcpkg"
+.\packaging\windows\build.ps1   # discogre.exe + dvdread-8.dll + dvdcss-2.dll dans target\release
+```
+
+Le lecteur se désigne par sa lettre (`discogre info -d E:`). ffmpeg, ffprobe
+(même version, avec le démuxeur `dvdvideo`), flac et cd-paranoia doivent être
+dans le `PATH` ; `discogre doctor` vérifie.
+
+Sous Windows, libdvdread lit le lecteur secteur par secteur (vers 1x) : un DVD
+non chiffré est donc d'abord copié en image ISO par blocs de 1 Mo, puis extrait
+depuis le disque dur (`[dvd] copy_to_image`, activé par défaut sous Windows).
+
 ### Accès au lecteur
 
 Votre utilisateur doit pouvoir lire `/dev/sr0` :
@@ -105,6 +123,7 @@ discogre rip --title 3            # DVD : forcer un titre
 discogre rip --tracks 1,3-5       # CD : sélection de pistes
 discogre rip --profile rapide     # H.264 crf 22 veryfast
 discogre rip --profile gpu        # AV1 encodé sur le GPU (VAAPI), ~10× plus rapide
+discogre rip --profile nvenc      # H.265 encodé sur un GPU NVIDIA (NVENC)
 discogre rip --profile archive    # DVD : copie sans ré-encodage (MPEG-2 d'origine)
 discogre rip --output ~/Films --no-eject
 discogre --device film.iso info   # une image ISO ou un dossier VIDEO_TS
@@ -154,8 +173,8 @@ preferred_languages = ["fr", "en"]  # choix de la piste audio et des sous-titres
 
 [dvd]
 codec = "h265"        # h265 | h264 | av1 | copy
-crf = 20              # en vaapi : QP (h264/h265) ou qindex/4 (av1)
-encoder = "software"  # software | vaapi (GPU AMD/Intel, voir `discogre doctor`)
+crf = 20              # en vaapi : QP (h264/h265) ou qindex/4 (av1) ; en nvenc : -cq
+encoder = "software"  # software | vaapi (GPU AMD/Intel) | nvenc (GPU NVIDIA), voir `discogre doctor`
 vaapi_device = "/dev/dri/renderD128"
 speed = "medium"      # ultrafast … veryslow
 ten_bit = false

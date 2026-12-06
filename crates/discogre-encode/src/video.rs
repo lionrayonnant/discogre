@@ -121,6 +121,34 @@ impl VideoJob {
                     push(&mut a, &["-profile:v", "main10"]);
                 }
             }
+            // NVENC (NVIDIA) : filtres sur le CPU, qualité constante (`-cq`).
+            VideoOut::Encode {
+                encoder,
+                crf,
+                preset,
+                ten_bit,
+                filters,
+                hw_device: None,
+            } if encoder.ends_with("_nvenc") => {
+                if !filters.is_empty() {
+                    a.push("-vf".into());
+                    a.push(filters.join(","));
+                }
+                a.push("-c:v".into());
+                a.push(encoder.clone());
+                a.push("-preset".into());
+                a.push(preset.clone());
+                push(&mut a, &["-tune", "hq", "-rc", "vbr", "-cq"]);
+                a.push(crf.to_string());
+                push(&mut a, &["-b:v", "0"]);
+                // h264_nvenc n'encode pas en 10 bits sur la plupart des cartes.
+                let ten = *ten_bit && encoder != "h264_nvenc";
+                a.push("-pix_fmt".into());
+                a.push(if ten { "p010le" } else { "yuv420p" }.into());
+                if ten && encoder == "hevc_nvenc" {
+                    push(&mut a, &["-profile:v", "main10"]);
+                }
+            }
             VideoOut::Encode {
                 encoder,
                 crf,
@@ -266,6 +294,42 @@ mod tests {
              -c:v av1_vaapi -rc_mode CQP -global_quality 100 -c:a:0"
         ));
         assert!(!s.contains("-preset") && !s.contains("-pix_fmt") && !s.contains("-crf"));
+    }
+
+    #[test]
+    fn nvenc_hevc_uses_constant_quality() {
+        let j = job(VideoOut::Encode {
+            encoder: "hevc_nvenc".into(),
+            crf: 24,
+            preset: "p5".into(),
+            ten_bit: true,
+            filters: vec!["bwdif=mode=send_frame:deint=interlaced".into()],
+            hw_device: None,
+        });
+        let s = j.args().join(" ");
+        assert!(s.starts_with("-i /t/in.mkv "), "{s}");
+        assert!(s.contains(
+            "-vf bwdif=mode=send_frame:deint=interlaced -c:v hevc_nvenc -preset p5 \
+             -tune hq -rc vbr -cq 24 -b:v 0 -pix_fmt p010le -profile:v main10 -c:a:0"
+        ));
+        assert!(!s.contains("-crf") && !s.contains("x265-params"));
+    }
+
+    #[test]
+    fn nvenc_h264_stays_eight_bit() {
+        let j = job(VideoOut::Encode {
+            encoder: "h264_nvenc".into(),
+            crf: 22,
+            preset: "p3".into(),
+            ten_bit: true,
+            filters: vec![],
+            hw_device: None,
+        });
+        let s = j.args().join(" ");
+        assert!(
+            s.contains("-pix_fmt yuv420p ") && !s.contains("main10"),
+            "{s}"
+        );
     }
 
     #[test]

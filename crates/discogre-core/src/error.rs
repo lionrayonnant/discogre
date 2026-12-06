@@ -36,6 +36,7 @@ impl From<discogre_detect::DetectError> for CoreError {
     fn from(e: discogre_detect::DetectError) -> Self {
         match e {
             discogre_detect::DetectError::NoDisc { .. } => Self::NoDisc,
+            discogre_detect::DetectError::Cancelled => Self::Cancelled,
             e => Self::Analysis(e.to_string()),
         }
     }

@@ -10,7 +10,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 /// Jeton d'annulation partagé entre l'interface et le pipeline.
 #[derive(Debug, Clone, Default)]
@@ -72,26 +74,56 @@ pub struct Output {
 
 /// Nombre de lignes de stderr conservées pour les messages d'erreur.
 pub const STDERR_TAIL: usize = 20;
+#[cfg(unix)]
 const KILL_GRACE: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
 
 /// Cherche un exécutable dans le `PATH`.
 pub fn which(program: &str) -> Option<PathBuf> {
-    if program.contains('/') {
+    if program.contains('/') || (cfg!(windows) && program.contains('\\')) {
         let p = PathBuf::from(program);
-        return is_executable(&p).then_some(p);
+        return candidates(&p).into_iter().find(|c| is_executable(c));
     }
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
+        .flat_map(|dir| candidates(&dir.join(program)))
         .find(|p| is_executable(p))
 }
 
+/// Noms à essayer pour `p` : tel quel sous Unix ; sous Windows, avec chaque
+/// extension de `PATHEXT` (`ffmpeg` → `ffmpeg.exe`).
+#[cfg(unix)]
+fn candidates(p: &std::path::Path) -> Vec<PathBuf> {
+    vec![p.to_path_buf()]
+}
+
+#[cfg(windows)]
+fn candidates(p: &std::path::Path) -> Vec<PathBuf> {
+    if p.extension().is_some() {
+        return vec![p.to_path_buf()];
+    }
+    let exts = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    exts.split(';')
+        .filter(|e| !e.is_empty())
+        .map(|e| {
+            let mut s = p.as_os_str().to_owned();
+            s.push(e.to_ascii_lowercase());
+            PathBuf::from(s)
+        })
+        .collect()
+}
+
+#[cfg(unix)]
 fn is_executable(p: &std::path::Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p)
         .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn is_executable(p: &std::path::Path) -> bool {
+    std::fs::metadata(p).map(|m| m.is_file()).unwrap_or(false)
 }
 
 /// Exécute `cmd`, appelle `on_line` pour chaque ligne de stdout/stderr
@@ -174,6 +206,7 @@ pub fn run(
 }
 
 /// SIGTERM, puis SIGKILL si le processus ne s'arrête pas dans le délai de grâce.
+#[cfg(unix)]
 fn terminate(child: &mut Child) {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
@@ -186,6 +219,13 @@ fn terminate(child: &mut Child) {
         }
         thread::sleep(POLL);
     }
+    let _ = child.kill();
+}
+
+/// Windows n'a pas de SIGTERM pour un processus console sans fenêtre :
+/// arrêt immédiat (`TerminateProcess`).
+#[cfg(windows)]
+fn terminate(child: &mut Child) {
     let _ = child.kill();
 }
 
@@ -243,7 +283,7 @@ fn read_segment<R: BufRead>(r: &mut R, out: &mut Vec<u8>) -> std::io::Result<usi
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

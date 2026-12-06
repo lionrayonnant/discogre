@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct OpticalDrive {
@@ -8,7 +8,29 @@ pub struct OpticalDrive {
 }
 
 impl OpticalDrive {
+    /// Lecteurs de type CD-ROM, de `A:` à `Z:`.
+    #[cfg(windows)]
     pub fn scan() -> Vec<Self> {
+        ('A'..='Z')
+            .filter(|&l| crate::ioctl::is_optical_letter(l))
+            .map(|l| {
+                let path = PathBuf::from(format!("{l}:"));
+                let (vendor, model) = crate::ioctl::open(&path)
+                    .ok()
+                    .and_then(|f| crate::ioctl::vendor_model(&f))
+                    .unwrap_or_default();
+                Self {
+                    path,
+                    vendor,
+                    model,
+                }
+            })
+            .collect()
+    }
+
+    #[cfg(unix)]
+    pub fn scan() -> Vec<Self> {
+        use std::path::Path;
         let mut drives = Vec::new();
         let sr_glob = Path::new("/sys/class/block");
         if let Ok(entries) = std::fs::read_dir(sr_glob) {

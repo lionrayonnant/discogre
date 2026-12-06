@@ -16,7 +16,7 @@ pub struct Profile {
 }
 
 /// Noms des profils intégrés.
-pub const BUILTIN_PROFILES: [&str; 4] = ["standard", "rapide", "gpu", "archive"];
+pub const BUILTIN_PROFILES: [&str; 5] = ["standard", "rapide", "gpu", "nvenc", "archive"];
 
 fn builtin(name: &str) -> Option<Profile> {
     match name {
@@ -33,6 +33,15 @@ fn builtin(name: &str) -> Option<Profile> {
             codec: Some(VideoCodec::Av1),
             crf: Some(25),
             encoder: Some(EncoderBackend::Vaapi),
+            ..Profile::default()
+        }),
+        // H.265 sur une carte NVIDIA (NVENC) : environ 5 fois plus rapide que
+        // x265 medium, fichiers un peu plus gros à qualité égale.
+        "nvenc" => Some(Profile {
+            codec: Some(VideoCodec::H265),
+            crf: Some(24),
+            speed: Some(Speed::Slower),
+            encoder: Some(EncoderBackend::Nvenc),
             ..Profile::default()
         }),
         "archive" => Some(Profile {
