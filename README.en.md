@@ -98,8 +98,13 @@ first detected optical drive is used. Configuration lives in
 - **libdvdcss**: CSS circumvention for encrypted DVDs is included
   (`libdvdcss-2.dll`); check whether this circumvention is legal in your
   country. Third-party component licenses are in `licences\`.
-- **Limitations**: no hardware encoding (the `gpu`/VAAPI profile is rejected),
-  no DVD geometry (reduced disc map in the TUI) and no rescue
+- **Fast reads**: libdvdread reads the drive one sector at a time (about
+  1x); an unencrypted DVD is therefore first copied to an ISO image in 1 MB
+  blocks, then extracted from the hard disk (`[dvd] copy_to_image`, on by
+  default on Windows).
+- **Hardware encoding**: NVENC on NVIDIA cards (`nvenc` profile); VAAPI
+  (`gpu` profile) is rejected.
+- **Limitations**: no DVD geometry (reduced disc map in the TUI) and no rescue
   (`discogre-rescue` is not supported).
 
 ### Build from source
@@ -134,6 +139,7 @@ discogre rip --title 3            # DVD: force a title
 discogre rip --tracks 1,3-5       # CD: track selection
 discogre rip --profile rapide     # H.264 crf 22 veryfast
 discogre rip --profile gpu        # AV1 GPU-encoded (VAAPI), ~10× faster
+discogre rip --profile nvenc      # H.265 encoded on an NVIDIA GPU (NVENC)
 discogre rip --profile archive    # DVD: copy without re-encoding (original MPEG-2)
 discogre rip --output ~/Films --no-eject
 discogre --device film.iso info   # an ISO image or a VIDEO_TS folder
@@ -183,8 +189,8 @@ preferred_languages = ["fr", "en"]  # default audio track and subtitle selection
 
 [dvd]
 codec = "h265"        # h265 | h264 | av1 | copy
-crf = 20              # in vaapi: QP (h264/h265) or qindex/4 (av1)
-encoder = "software"  # software | vaapi (AMD/Intel GPU, see `discogre doctor`)
+crf = 20              # in vaapi: QP (h264/h265) or qindex/4 (av1); in nvenc: -cq
+encoder = "software"  # software | vaapi (AMD/Intel GPU) | nvenc (NVIDIA GPU), see `discogre doctor`
 vaapi_device = "/dev/dri/renderD128"
 speed = "medium"      # ultrafast … veryslow
 ten_bit = false
