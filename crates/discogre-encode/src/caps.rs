@@ -18,9 +18,13 @@ pub struct Capabilities {
 }
 
 fn stdout_of(args: &[&str]) -> Option<String> {
+    stdout_of_program("ffmpeg", args)
+}
+
+fn stdout_of_program(program: &str, args: &[&str]) -> Option<String> {
     let mut out = String::new();
     discogre_process::run(
-        discogre_process::command("ffmpeg").args(args),
+        discogre_process::command(program).args(args),
         &CancelToken::new(),
         |s, l| {
             if s == Stream::Stdout {
@@ -41,6 +45,19 @@ pub fn capabilities() -> Option<Capabilities> {
     Some(parse(&version_out, &demuxers, &encoders))
 }
 
+/// `true` si ffprobe connaît le démuxeur `dvdvideo`, `None` si ffprobe est absent.
+/// ffmpeg et ffprobe peuvent venir de deux installations différentes : la sonde
+/// d'un DVD échoue alors même si ffmpeg, lui, sait lire le disque.
+pub fn ffprobe_dvdvideo() -> Option<bool> {
+    let demuxers = stdout_of_program("ffprobe", &["-hide_banner", "-demuxers"])?;
+    Some(has_demuxer(&demuxers, "dvdvideo"))
+}
+
+fn has_demuxer(list: &str, name: &str) -> bool {
+    list.lines()
+        .any(|l| l.split_whitespace().nth(1) == Some(name))
+}
+
 pub fn parse(version_out: &str, demuxers: &str, encoders: &str) -> Capabilities {
     let version = version_out
         .lines()
@@ -59,7 +76,7 @@ pub fn parse(version_out: &str, demuxers: &str, encoders: &str) -> Capabilities 
     };
     Capabilities {
         major,
-        dvdvideo: has(demuxers, "dvdvideo"),
+        dvdvideo: has_demuxer(demuxers, "dvdvideo"),
         libx264: has(encoders, "libx264"),
         libx265: has(encoders, "libx265"),
         libsvtav1: has(encoders, "libsvtav1"),

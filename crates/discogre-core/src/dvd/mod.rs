@@ -231,6 +231,7 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
 
     // --- Étape 1 : remux sans perte
     ctx.check_cancel()?;
+    check_dvd_tools()?;
     ctx.stage(Stage::Extract);
     let remux = work.join("title.mkv");
     ctx.progress(0, 0, "ouverture du DVD (récupération des clés CSS)");
@@ -264,7 +265,14 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
     }
     ctx.drive_released();
 
-    let src = discogre_encode::probe(&remux, &[], ctx.cancel)?;
+    // ffmpeg peut sortir sans erreur après une lecture interrompue : le fichier
+    // extrait est alors vide ou tronqué, et ne doit pas partir à l'encodage.
+    let src = discogre_encode::probe(&remux, &[], ctx.cancel).map_err(|e| {
+        CoreError::Extraction(format!(
+            "le fichier extrait est illisible ({e}) — lecture du disque interrompue \
+             (disque rayé ou lecteur déconnecté ?)"
+        ))
+    })?;
     check_remux(&src, title, ctx)?;
 
     // --- Étape 2 : encodage
@@ -338,6 +346,32 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
         }
     }
     Ok(delivered)
+}
+
+/// ffmpeg (extraction) et ffprobe (sonde) doivent tous deux connaître le
+/// démuxeur `dvdvideo`. Deux installations différentes dans le `PATH` donnent
+/// sinon des échecs obscurs (« Unknown input format: dvdvideo »).
+fn check_dvd_tools() -> Result<(), CoreError> {
+    let ffmpeg_ok = discogre_encode::capabilities().is_some_and(|c| c.dvdvideo);
+    let ffprobe_ok = discogre_encode::ffprobe_dvdvideo().unwrap_or(false);
+    let missing: Vec<String> = [("ffmpeg", ffmpeg_ok), ("ffprobe", ffprobe_ok)]
+        .into_iter()
+        .filter(|(_, ok)| !ok)
+        .map(|(tool, _)| match discogre_process::which(tool) {
+            Some(p) => format!("{tool} ({})", p.display()),
+            None => format!("{tool} (introuvable)"),
+        })
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(CoreError::Extraction(format!(
+        "{} ne sait pas lire les DVD (démuxeur dvdvideo absent). Installez un ffmpeg \
+         récent compilé avec libdvdnav, ffmpeg et ffprobe de la même installation ; \
+         si vous venez de modifier le PATH, ouvrez un nouveau terminal. \
+         `discogre doctor` vérifie l'installation.",
+        missing.join(" et ")
+    )))
 }
 
 /// Flux à copier : vidéo, audio, et une seule variante de chaque sous-titre

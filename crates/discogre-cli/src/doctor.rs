@@ -144,7 +144,7 @@ pub fn checks() -> Vec<Check> {
             "ffmpeg",
         ),
     });
-    v.push(tool(
+    let mut ffprobe = tool(
         "ffprobe",
         "DVD + CD",
         hints(
@@ -155,7 +155,15 @@ pub fn checks() -> Vec<Check> {
             ),
             "ffmpeg",
         ),
-    ));
+    );
+    // ffprobe peut venir d'une autre installation que ffmpeg (PATH).
+    if ffprobe.ok && discogre_encode::ffprobe_dvdvideo() == Some(false) {
+        ffprobe.ok = false;
+        ffprobe
+            .detail
+            .push_str(" — démuxeur dvdvideo absent (autre installation que ffmpeg ?)");
+    }
+    v.push(ffprobe);
     let dvdcss = has_dvdcss();
     v.push(Check {
         name: "libdvdcss",
