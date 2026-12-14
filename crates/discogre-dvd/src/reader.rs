@@ -4,7 +4,6 @@
 use crate::DvdError;
 use libdvdread_sys as ffi;
 use std::ffi::{CStr, CString};
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::NonNull;
 
@@ -17,13 +16,25 @@ pub struct Reader {
 // utilisé concurremment ; `Reader` n'est pas `Sync`.
 unsafe impl Send for Reader {}
 
+/// Unix : octets bruts du chemin. Windows : UTF-8 (libdvdread le convertit en UTF-16).
+#[cfg(unix)]
+fn path_to_cstring(path: &Path) -> Option<CString> {
+    use std::os::unix::ffi::OsStrExt;
+    CString::new(path.as_os_str().as_bytes()).ok()
+}
+
+#[cfg(windows)]
+fn path_to_cstring(path: &Path) -> Option<CString> {
+    CString::new(path.to_str()?).ok()
+}
+
 /// Taille maximale d'un IFO acceptée (les vrais IFO font quelques centaines de Ko).
 const MAX_IFO: usize = 16 * 1024 * 1024;
 
 impl Reader {
     pub fn open(path: &Path) -> Result<Self, DvdError> {
-        let c = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| DvdError::Open(format!("chemin invalide : {}", path.display())))?;
+        let c = path_to_cstring(path)
+            .ok_or_else(|| DvdError::Open(format!("chemin invalide : {}", path.display())))?;
         // SAFETY: `c` est une chaîne C valide pour la durée de l'appel.
         let ptr = unsafe { ffi::DVDOpen(c.as_ptr()) };
         NonNull::new(ptr).map(|ptr| Self { ptr }).ok_or_else(|| {

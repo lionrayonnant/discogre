@@ -41,35 +41,99 @@ where
 
 /// Redirige stderr (bibliothèques C, journaux) vers un fichier pendant la
 /// session : toute écriture directe sur le terminal corromprait l'affichage.
-struct StderrRedirect {
-    saved: Option<std::os::fd::OwnedFd>,
-}
-
-impl StderrRedirect {
-    fn to(path: &std::path::Path) -> Self {
-        use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-        let saved = (|| {
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).ok()?;
-            }
-            let log = std::fs::File::create(path).ok()?;
-            let saved = nix::unistd::dup(2).ok()?;
-            nix::unistd::dup2(log.as_raw_fd(), 2).ok()?;
-            // SAFETY: `saved` vient de dup() et n'est possédé par personne d'autre.
-            Some(unsafe { OwnedFd::from_raw_fd(saved) })
-        })();
-        Self { saved }
+#[cfg(unix)]
+mod redirect {
+    pub struct StderrRedirect {
+        saved: Option<std::os::fd::OwnedFd>,
     }
-}
 
-impl Drop for StderrRedirect {
-    fn drop(&mut self) {
-        use std::os::fd::AsRawFd;
-        if let Some(fd) = &self.saved {
-            let _ = nix::unistd::dup2(fd.as_raw_fd(), 2);
+    impl StderrRedirect {
+        pub fn to(path: &std::path::Path) -> Self {
+            use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+            let saved = (|| {
+                if let Some(dir) = path.parent() {
+                    std::fs::create_dir_all(dir).ok()?;
+                }
+                let log = std::fs::File::create(path).ok()?;
+                let saved = nix::unistd::dup(2).ok()?;
+                nix::unistd::dup2(log.as_raw_fd(), 2).ok()?;
+                // SAFETY: `saved` vient de dup() et n'est possédé par personne d'autre.
+                Some(unsafe { OwnedFd::from_raw_fd(saved) })
+            })();
+            Self { saved }
+        }
+    }
+
+    impl Drop for StderrRedirect {
+        fn drop(&mut self) {
+            use std::os::fd::AsRawFd;
+            if let Some(fd) = &self.saved {
+                let _ = nix::unistd::dup2(fd.as_raw_fd(), 2);
+            }
         }
     }
 }
+
+#[cfg(windows)]
+mod redirect {
+    use std::os::windows::io::IntoRawHandle;
+
+    /// Redirige le fd CRT 2 (libdvdread, libdvdcss, ffmpeg via CRT) vers un fichier.
+    /// Sous une console, `_dup2` de l'UCRT met aussi à jour le handle standard Win32 :
+    /// pas de `SetStdHandle` manuel.
+    pub struct StderrRedirect {
+        saved: Option<i32>,
+    }
+
+    impl StderrRedirect {
+        pub fn to(path: &std::path::Path) -> Self {
+            let none = Self { saved: None };
+            // Pas de let-chain : MSRV 1.85.
+            if let Some(dir) = path.parent() {
+                if std::fs::create_dir_all(dir).is_err() {
+                    return none;
+                }
+            }
+            let Ok(log) = std::fs::File::create(path) else {
+                return none;
+            };
+            // SAFETY : `open_osfhandle` prend possession du handle ; tous les fd
+            // ouverts ici sont fermés sur chaque chemin.
+            unsafe {
+                let fd = libc::open_osfhandle(log.into_raw_handle() as libc::intptr_t, 0);
+                if fd < 0 {
+                    return none;
+                }
+                let saved = libc::dup(2);
+                if saved < 0 {
+                    libc::close(fd);
+                    return none;
+                }
+                if libc::dup2(fd, 2) != 0 {
+                    libc::close(saved);
+                    libc::close(fd);
+                    return none;
+                }
+                libc::close(fd);
+                Self { saved: Some(saved) }
+            }
+        }
+    }
+
+    impl Drop for StderrRedirect {
+        fn drop(&mut self) {
+            if let Some(fd) = self.saved.take() {
+                // SAFETY : `fd` vient de `dup(2)` dans `to`.
+                unsafe {
+                    libc::dup2(fd, 2);
+                    libc::close(fd);
+                }
+            }
+        }
+    }
+}
+
+use redirect::StderrRedirect;
 
 /// Lance la TUI jusqu'à ce que l'utilisateur quitte. Les messages d'erreur
 /// des outils sont écrits dans `<temp_dir>/tui.log`.

@@ -16,7 +16,7 @@ pub struct Profile {
 }
 
 /// Noms des profils intégrés.
-pub const BUILTIN_PROFILES: [&str; 4] = ["standard", "rapide", "gpu", "archive"];
+pub const BUILTIN_PROFILES: [&str; 5] = ["standard", "rapide", "gpu", "nvenc", "archive"];
 
 fn builtin(name: &str) -> Option<Profile> {
     match name {
@@ -33,6 +33,15 @@ fn builtin(name: &str) -> Option<Profile> {
             codec: Some(VideoCodec::Av1),
             crf: Some(25),
             encoder: Some(EncoderBackend::Vaapi),
+            ..Profile::default()
+        }),
+        // H.265 sur une carte NVIDIA (NVENC) : environ 5 fois plus rapide que
+        // x265 medium, fichiers un peu plus gros à qualité égale.
+        "nvenc" => Some(Profile {
+            codec: Some(VideoCodec::H265),
+            crf: Some(24),
+            speed: Some(Speed::Slower),
+            encoder: Some(EncoderBackend::Nvenc),
             ..Profile::default()
         }),
         "archive" => Some(Profile {
@@ -111,13 +120,21 @@ mod tests {
         assert_eq!(r.dvd.crf, 22);
         let a = c.resolve(Some("archive"), None).unwrap();
         assert_eq!(a.dvd.codec, VideoCodec::Copy);
-        let g = c.resolve(Some("gpu"), None).unwrap();
-        assert_eq!(g.dvd.codec, VideoCodec::Av1);
-        assert_eq!(g.dvd.encoder, EncoderBackend::Vaapi);
         let s = c.resolve(None, None).unwrap();
         assert_eq!(s.dvd.codec, VideoCodec::H265);
         assert_eq!(s.dvd.crf, 20);
         assert_eq!(s.dvd.encoder, EncoderBackend::Software);
+    }
+
+    /// Le profil `gpu` repose sur VAAPI, refusé par `validate()` sous Windows :
+    /// `resolve()` le rejette donc sur cette plateforme.
+    #[cfg(not(windows))]
+    #[test]
+    fn gpu_profile_applies() {
+        let c = Config::default();
+        let g = c.resolve(Some("gpu"), None).unwrap();
+        assert_eq!(g.dvd.codec, VideoCodec::Av1);
+        assert_eq!(g.dvd.encoder, EncoderBackend::Vaapi);
     }
 
     #[test]

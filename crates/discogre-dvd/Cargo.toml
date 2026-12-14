@@ -8,9 +8,11 @@ rust-version.workspace = true
 
 [dependencies]
 libdvdread-sys = { workspace = true }
-libc = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { workspace = true }
 
 [lints]
 workspace = true

@@ -10,7 +10,7 @@ pub mod video;
 use discogre_process::{CancelToken, ProcessError, Stream};
 use std::process::Command;
 
-pub use caps::{Capabilities, capabilities};
+pub use caps::{Capabilities, capabilities, ffprobe_dvdvideo};
 pub use probe::{MediaInfo, StreamInfo, StreamKind, probe};
 pub use progress::{EncodeProgress, ProgressParser};
 pub use video::{AudioAction, AudioOut, SubtitleOut, VideoJob, VideoOut};
@@ -61,7 +61,7 @@ pub fn run_ffmpeg(
     cancel: &CancelToken,
     mut on_progress: impl FnMut(&EncodeProgress),
 ) -> Result<Vec<String>, EncodeError> {
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = discogre_process::command("ffmpeg");
     cmd.args(FFMPEG_GLOBAL).arg("1").args(args);
     let mut parser = ProgressParser::default();
     let out = discogre_process::run(&mut cmd, cancel, |stream, line| {

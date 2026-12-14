@@ -8,8 +8,9 @@ use clap::{Parser, Subcommand};
 use discogre_config::Config;
 use discogre_core::{CancelToken, CoreError};
 use discogre_detect::{DetectError, OpticalDrive};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::OnceLock;
 use tracing_subscriber::EnvFilter;
 
 /// Codes de sortie documentés (spec §9).
@@ -30,7 +31,7 @@ pub struct Cli {
     #[command(subcommand)]
     command: Option<Commands>,
 
-    /// Lecteur optique, image ISO ou dossier VIDEO_TS (défaut : `device.path` de la configuration)
+    /// Lecteur optique (`/dev/sr0`, `D:`), image ISO ou dossier VIDEO_TS (défaut : `device.path` de la configuration)
     #[arg(short, long, global = true)]
     device: Option<PathBuf>,
 
@@ -144,18 +145,25 @@ fn load_config() -> anyhow::Result<(Config, PathBuf)> {
     Ok((config, path))
 }
 
-/// Jeton annulé au premier Ctrl-C ; le second quitte immédiatement.
-pub fn install_ctrlc() -> CancelToken {
-    let token = CancelToken::new();
-    let t = token.clone();
-    let _ = ctrlc::set_handler(move || {
-        if t.is_cancelled() {
-            std::process::exit(exit::CANCELLED as i32);
-        }
-        eprintln!("\nannulation en cours… (Ctrl-C à nouveau pour forcer)");
-        t.cancel();
-    });
-    token
+/// Jeton annulé au premier Ctrl-C ; le second quitte immédiatement. Le
+/// gestionnaire est installé une seule fois (`ctrlc` refuse un second
+/// gestionnaire) : tous les appels partagent le même jeton.
+pub fn ctrlc_token() -> CancelToken {
+    static TOKEN: OnceLock<CancelToken> = OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            let token = CancelToken::new();
+            let t = token.clone();
+            let _ = ctrlc::set_handler(move || {
+                if t.is_cancelled() {
+                    std::process::exit(exit::CANCELLED as i32);
+                }
+                eprintln!("\nannulation en cours… (Ctrl-C à nouveau pour forcer)");
+                t.cancel();
+            });
+            token
+        })
+        .clone()
 }
 
 fn print_drives() {
@@ -177,6 +185,23 @@ fn print_drives() {
     }
 }
 
+/// Lecteur effectif : `--device`, sinon la configuration ; chemin vide =
+/// premier lecteur détecté. Les lettres de lecteur sont normalisées (`D:`).
+fn resolve_device(
+    cli: Option<PathBuf>,
+    config: &Path,
+    scan: impl FnOnce() -> Vec<OpticalDrive>,
+) -> anyhow::Result<PathBuf> {
+    let raw = cli.unwrap_or_else(|| config.to_path_buf());
+    if raw.as_os_str().is_empty() {
+        return scan().into_iter().next().map(|d| d.path).ok_or_else(|| {
+            anyhow::Error::new(CoreError::NoDisc)
+                .context("aucun lecteur optique détecté ; précisez --device")
+        });
+    }
+    Ok(discogre_detect::normalize_drive(&raw).unwrap_or(raw))
+}
+
 fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     let (config, config_path) = match &cli.command {
         // `config --init/--edit/--path` et `doctor` doivent fonctionner même si la config est invalide.
@@ -188,10 +213,8 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
     for opt in config.v1_ignored_options() {
         tracing::warn!("option sans effet : {opt}");
     }
-    let device = cli
-        .device
-        .clone()
-        .unwrap_or_else(|| config.device.path.clone());
+    // Résolution paresseuse : `drives`, `doctor` et `config` n'en ont pas besoin.
+    let device = || resolve_device(cli.device.clone(), &config.device.path, OpticalDrive::scan);
 
     match cli.command {
         Some(Commands::Drives) => print_drives(),
@@ -200,12 +223,16 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 return Ok(ExitCode::from(exit::MISSING_DEP));
             }
         }
-        Some(Commands::Info { json }) => info::run(&device, &config, json)?,
+        Some(Commands::Info { json }) => {
+            let device = device()?;
+            info::run(&device, &config, json)?
+        }
         Some(Commands::Rip {
             title,
             tracks,
             no_eject,
         }) => {
+            let device = device()?;
             let config = config.resolve(cli.profile.as_deref(), cli.output.as_deref())?;
             rip::run(
                 &config,
@@ -227,6 +254,8 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Some(Commands::Tui) => {
             #[cfg(feature = "tui")]
             {
+                // La TUI démarre aussi sans lecteur (« aucun disque »).
+                let device = device().unwrap_or_default();
                 discogre_tui::run(config, device)?;
             }
             #[cfg(not(feature = "tui"))]
@@ -237,6 +266,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
         }
         Some(Commands::Watch { poll }) => {
+            let device = device()?;
             let config = config.resolve(cli.profile.as_deref(), cli.output.as_deref())?;
             watch::run(&config, &device, poll)?;
         }
@@ -251,7 +281,7 @@ fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 
 fn config_cmd(
     config: &Config,
-    config_path: &std::path::Path,
+    config_path: &Path,
     show: bool,
     edit: bool,
     init: bool,
@@ -275,12 +305,13 @@ fn config_cmd(
             Config::default().save(config_path)?;
         }
         // $EDITOR peut contenir des arguments (ex. « code -w »).
+        let default_editor = if cfg!(windows) { "notepad" } else { "nano" };
         let editor = std::env::var("EDITOR")
             .ok()
             .filter(|e| !e.trim().is_empty())
-            .unwrap_or_else(|| "nano".to_string());
+            .unwrap_or_else(|| default_editor.to_string());
         let mut parts = editor.split_whitespace();
-        let program = parts.next().unwrap_or("nano");
+        let program = parts.next().unwrap_or(default_editor);
         let status = std::process::Command::new(program)
             .args(parts)
             .arg(config_path)
@@ -297,4 +328,53 @@ fn config_cmd(
         println!("Utilisez --show, --edit, --init ou --path");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_device_cases() {
+        let none = Vec::new;
+        assert_eq!(
+            resolve_device(Some("d:\\".into()), Path::new("/dev/sr0"), none).unwrap(),
+            PathBuf::from("D:")
+        );
+        assert_eq!(
+            resolve_device(None, Path::new("/dev/sr0"), none).unwrap(),
+            PathBuf::from("/dev/sr0")
+        );
+        assert_eq!(
+            resolve_device(Some("film.iso".into()), Path::new(""), none).unwrap(),
+            PathBuf::from("film.iso")
+        );
+        let one = || {
+            vec![OpticalDrive {
+                path: "E:".into(),
+                vendor: String::new(),
+                model: String::new(),
+            }]
+        };
+        assert_eq!(
+            resolve_device(None, Path::new(""), one).unwrap(),
+            PathBuf::from("E:")
+        );
+    }
+
+    #[test]
+    fn ctrlc_token_is_shared() {
+        let a = ctrlc_token();
+        let b = ctrlc_token();
+        assert!(!b.is_cancelled());
+        a.cancel();
+        assert!(b.is_cancelled());
+    }
+
+    #[test]
+    fn no_drive_exits_with_no_disc() {
+        let e = resolve_device(None, Path::new(""), Vec::new).unwrap_err();
+        assert_eq!(exit_code(&e), exit::NO_DISC);
+        assert!(format!("{e:#}").contains("précisez --device"));
+    }
 }

@@ -61,7 +61,7 @@ pub fn run(config: &Config, args: RipArgs) -> anyhow::Result<()> {
             );
             let eject = config.general.auto_eject && !args.no_eject;
             let job = DvdJob::new(&a, title, config.clone(), eject);
-            let cancel = crate::install_ctrlc();
+            let cancel = crate::ctrlc_token();
             let sink = CliSink::new(args.verbose);
             let result = run_job(&config.general.temp_dir, &sink, &cancel, |ctx, work| {
                 rip_dvd(&job, ctx, work)
@@ -112,7 +112,7 @@ pub fn run(config: &Config, args: RipArgs) -> anyhow::Result<()> {
                 config.cd.format,
                 config.general.output_dir.display()
             );
-            let cancel = crate::install_ctrlc();
+            let cancel = crate::ctrlc_token();
             let sink = CliSink::new(args.verbose);
             let result = run_job(&config.general.temp_dir, &sink, &cancel, |ctx, work| {
                 rip_cd(&job, ctx, work)

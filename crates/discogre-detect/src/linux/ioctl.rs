@@ -1,5 +1,6 @@
 //! ioctls CD-ROM Linux (`linux/cdrom.h`).
 
+use crate::DriveStatus;
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -15,29 +16,6 @@ nix::ioctl_none_bad!(cdrom_eject, CDROMEJECT);
 nix::ioctl_write_int_bad!(cdrom_drive_status, CDROM_DRIVE_STATUS);
 nix::ioctl_none_bad!(cdrom_disc_status, CDROM_DISC_STATUS);
 nix::ioctl_write_int_bad!(cdrom_lockdoor, CDROM_LOCKDOOR);
-
-/// État du lecteur.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum DriveStatus {
-    NoInfo,
-    NoDisc,
-    TrayOpen,
-    NotReady,
-    Ready,
-}
-
-impl std::fmt::Display for DriveStatus {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::NoInfo => "état inconnu",
-            Self::NoDisc => "aucun disque",
-            Self::TrayOpen => "tiroir ouvert",
-            Self::NotReady => "pas prêt",
-            Self::Ready => "prêt",
-        })
-    }
-}
 
 /// Résultat de `CDROM_DISC_STATUS`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,4 +66,19 @@ pub fn eject(f: &File) -> std::io::Result<()> {
         cdrom_eject(f.as_raw_fd()).map_err(std::io::Error::from)?;
     }
     Ok(())
+}
+
+/// `struct dvd_struct` (linux/cdrom.h) : 2056 octets.
+#[repr(C)]
+pub struct DvdStruct([u8; 2056]);
+nix::ioctl_readwrite_bad!(dvd_read_struct, 0x5390, DvdStruct);
+
+/// Protection du disque (`DVD_STRUCT_COPYRIGHT`) : `Some(true)` si CSS.
+pub fn css_protected(f: &File) -> Option<bool> {
+    let mut s = DvdStruct([0; 2056]);
+    s.0[0] = 1; // DVD_STRUCT_COPYRIGHT, couche 0
+    // SAFETY: tampon de la taille de `dvd_struct`, valide pendant l'appel.
+    unsafe { dvd_read_struct(f.as_raw_fd(), &mut s) }.ok()?;
+    // `struct dvd_copyright` : type, layer_num, cpst, rmi.
+    Some(s.0[2] != 0)
 }

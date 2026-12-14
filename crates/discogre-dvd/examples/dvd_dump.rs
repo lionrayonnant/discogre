@@ -1,8 +1,10 @@
-//! Diagnostic : `cargo run -p discogre-dvd --example dvd_dump -- /dev/sr0 [titre]`
+//! Diagnostic : `cargo run -p discogre-dvd --example dvd_dump -- /dev/sr0 [titre]` (`D:` sous Windows)
 use discogre_dvd::{DvdDisc, format_duration};
 
 fn main() {
-    let path = std::env::args().nth(1).unwrap_or_else(|| "/dev/sr0".into());
+    let path = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| if cfg!(windows) { "D:" } else { "/dev/sr0" }.into());
     let disc = DvdDisc::open(path.as_ref()).expect("ouverture");
     println!("label {:?} geometry {:?}", disc.volume_label, disc.geometry);
     for t in &disc.titles {

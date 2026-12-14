@@ -1,13 +1,12 @@
 [package]
 name = "discogre"
-description = "Dévore vos disques — rip de DVD vidéo et de CD audio sous Linux (CLI + TUI) / Devours your discs — DVD and audio CD ripper for Linux (CLI + TUI)"
+description = "Dévore vos disques — rip de DVD vidéo et de CD audio sous Linux et Windows (CLI + TUI) / Devours your discs — DVD and audio CD ripper for Linux and Windows (CLI + TUI)"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 rust-version.workspace = true
 readme = "../../README.md"
-homepage = "https://github.com/lionrayonnant/discogre"
 keywords = ["dvd", "cd", "rip", "bluray", "audio", "cli", "tui"]
 categories = ["command-line-utilities", "multimedia"]
 

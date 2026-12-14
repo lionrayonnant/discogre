@@ -4,13 +4,15 @@
 use std::collections::VecDeque;
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(unix)]
+use std::time::Instant;
 
 /// Jeton d'annulation partagé entre l'interface et le pipeline.
 #[derive(Debug, Clone, Default)]
@@ -72,26 +74,77 @@ pub struct Output {
 
 /// Nombre de lignes de stderr conservées pour les messages d'erreur.
 pub const STDERR_TAIL: usize = 20;
+#[cfg(unix)]
 const KILL_GRACE: Duration = Duration::from_secs(5);
 const POLL: Duration = Duration::from_millis(100);
 
-/// Cherche un exécutable dans le `PATH`.
+/// Cherche un exécutable : d'abord à côté de discogre (archive Windows
+/// tout-en-un), puis dans le `PATH`. Sous Windows, essaie `PATHEXT`.
 pub fn which(program: &str) -> Option<PathBuf> {
-    if program.contains('/') {
+    if program.contains('/') || program.contains('\\') {
         let p = PathBuf::from(program);
         return is_executable(&p).then_some(p);
     }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(program))
+    let pathext = std::env::var("PATHEXT").ok();
+    let exe_dir = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.parent().map(Path::to_path_buf));
+    let path_dirs = std::env::var_os("PATH")
+        .map(|p| std::env::split_paths(&p).collect::<Vec<_>>())
+        .unwrap_or_default();
+    exe_dir
+        .into_iter()
+        .chain(path_dirs)
+        .flat_map(|dir| candidates(&dir, program, pathext.as_deref()))
         .find(|p| is_executable(p))
 }
 
-fn is_executable(p: &std::path::Path) -> bool {
+/// Chemins candidats pour `program` dans `dir`. Sous Windows, un nom sans
+/// extension n'est jamais exécutable tel quel : on essaie `PATHEXT`.
+fn candidates(dir: &Path, program: &str, pathext: Option<&str>) -> Vec<PathBuf> {
+    if !cfg!(windows) || Path::new(program).extension().is_some() {
+        return vec![dir.join(program)];
+    }
+    native_extensions(pathext)
+        .into_iter()
+        .map(|e| dir.join(format!("{program}{e}")))
+        .collect()
+}
+
+/// Extensions de `PATHEXT` lançables directement par `CreateProcess` (`.exe`,
+/// `.com`, casse ignorée), dans l'ordre de `PATHEXT`. `.bat`/`.cmd` passeraient
+/// par `cmd.exe` (le petit-fils survivrait à l'annulation), `.vbs`/`.js` ne
+/// sont pas des exécutables.
+fn native_extensions(pathext: Option<&str>) -> Vec<&str> {
+    let exts: Vec<&str> = pathext
+        .unwrap_or_default()
+        .split(';')
+        .filter(|e| e.eq_ignore_ascii_case(".exe") || e.eq_ignore_ascii_case(".com"))
+        .collect();
+    if exts.is_empty() {
+        vec![".COM", ".EXE"]
+    } else {
+        exts
+    }
+}
+
+#[cfg(unix)]
+fn is_executable(p: &Path) -> bool {
     use std::os::unix::fs::PermissionsExt;
     std::fs::metadata(p)
         .map(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
         .unwrap_or(false)
+}
+
+#[cfg(windows)]
+fn is_executable(p: &Path) -> bool {
+    p.is_file()
+}
+
+/// `Command` pour un outil externe, résolu par [`which`] ; à défaut le nom
+/// nu (l'erreur « introuvable » survient au lancement).
+pub fn command(program: &str) -> Command {
+    Command::new(which(program).unwrap_or_else(|| PathBuf::from(program)))
 }
 
 /// Exécute `cmd`, appelle `on_line` pour chaque ligne de stdout/stderr
@@ -173,12 +226,12 @@ pub fn run(
     })
 }
 
-/// SIGTERM, puis SIGKILL si le processus ne s'arrête pas dans le délai de grâce.
+/// Unix : SIGTERM puis SIGKILL après le délai de grâce.
+#[cfg(unix)]
 fn terminate(child: &mut Child) {
     use nix::sys::signal::{Signal, kill};
     use nix::unistd::Pid;
-    let pid = Pid::from_raw(child.id() as i32);
-    let _ = kill(pid, Signal::SIGTERM);
+    let _ = kill(Pid::from_raw(child.id() as i32), Signal::SIGTERM);
     let deadline = Instant::now() + KILL_GRACE;
     while Instant::now() < deadline {
         if let Ok(Some(_)) = child.try_wait() {
@@ -186,6 +239,12 @@ fn terminate(child: &mut Child) {
         }
         thread::sleep(POLL);
     }
+    let _ = child.kill();
+}
+
+/// Windows : pas de signal gracieux, `TerminateProcess` directement.
+#[cfg(windows)]
+fn terminate(child: &mut Child) {
     let _ = child.kill();
 }
 
@@ -247,12 +306,14 @@ fn read_segment<R: BufRead>(r: &mut R, out: &mut Vec<u8>) -> std::io::Result<usi
 mod tests {
     use super::*;
 
+    #[cfg(unix)]
     fn sh(script: &str) -> Command {
         let mut c = Command::new("sh");
         c.arg("-c").arg(script);
         c
     }
 
+    #[cfg(unix)]
     #[test]
     fn collects_lines_from_both_streams_and_cr() {
         let mut lines = Vec::new();
@@ -271,6 +332,7 @@ mod tests {
         assert!(lines.contains(&(Stream::Stderr, "err".into())));
     }
 
+    #[cfg(unix)]
     #[test]
     fn non_zero_exit_reports_stderr_tail() {
         let err = run(
@@ -296,6 +358,7 @@ mod tests {
         assert!(matches!(err, ProcessError::NotFound(_)));
     }
 
+    #[cfg(unix)]
     #[test]
     fn cancel_kills_long_process() {
         let token = CancelToken::new();
@@ -310,9 +373,98 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(6));
     }
 
+    #[cfg(unix)]
     #[test]
     fn which_finds_sh() {
         assert!(which("sh").is_some());
         assert!(which("discogre-programme-inexistant").is_none());
+    }
+
+    #[test]
+    fn which_prefers_exe_dir() {
+        let dir = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let name = format!("discogre-outil-{}", std::process::id());
+        // Sous Windows, PATHEXT est en majuscules : on crée le fichier tel qu'il sera cherché.
+        let file = dir.join(if cfg!(windows) {
+            format!("{name}.EXE")
+        } else {
+            name.clone()
+        });
+        std::fs::write(&file, b"").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let found = which(&name);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(found, Some(file));
+    }
+
+    #[test]
+    fn candidates_per_platform() {
+        let d = std::path::Path::new("d");
+        if cfg!(windows) {
+            assert_eq!(
+                candidates(d, "ffmpeg", Some(".COM;.EXE;.BAT;.CMD")),
+                vec![d.join("ffmpeg.COM"), d.join("ffmpeg.EXE")]
+            );
+            // Un nom avec extension est pris tel quel.
+            assert_eq!(
+                candidates(d, "ffmpeg.exe", Some(".EXE")),
+                vec![d.join("ffmpeg.exe")]
+            );
+        } else {
+            assert_eq!(
+                candidates(d, "ffmpeg", Some(".EXE")),
+                vec![d.join("ffmpeg")]
+            );
+        }
+    }
+
+    #[test]
+    fn only_exe_and_com_extensions() {
+        // Ordre de PATHEXT conservé, casse ignorée ; .BAT/.CMD/.VBS/.JS écartés.
+        assert_eq!(
+            native_extensions(Some(".bat;.Exe;.CMD;.VBS;.JS;.com;;")),
+            vec![".Exe", ".com"]
+        );
+        assert_eq!(native_extensions(None), vec![".COM", ".EXE"]);
+        assert_eq!(native_extensions(Some(".CMD")), vec![".COM", ".EXE"]);
+    }
+
+    #[test]
+    fn command_falls_back_to_bare_name() {
+        let c = command("discogre-programme-inexistant");
+        assert_eq!(c.get_program(), "discogre-programme-inexistant");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn which_finds_cmd() {
+        assert!(which("cmd").is_some());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cancel_kills_child_on_windows() {
+        let cancel = CancelToken::new();
+        let c2 = cancel.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            c2.cancel();
+        });
+        let start = std::time::Instant::now();
+        let r = run(
+            Command::new("powershell").args(["-NoProfile", "-Command", "Start-Sleep 30"]),
+            &cancel,
+            |_, _| {},
+        );
+        assert!(matches!(r, Err(ProcessError::Cancelled)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(10));
     }
 }

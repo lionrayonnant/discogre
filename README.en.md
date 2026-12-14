@@ -4,9 +4,9 @@
   <img src="assets/mascotte/apercus/victoire.gif" alt="The ogre, discogre's mascot, jumping for joy" width="128">
 </p>
 
-**Devours your discs.** Rips video DVDs and audio CDs on Linux, from the
-command line or a text interface: insert a disc, run `discogre rip`, get a
-clean, named and tagged file.
+**Devours your discs.** Rips video DVDs and audio CDs on Linux and Windows,
+from the command line or a text interface: insert a disc, run `discogre rip`,
+get a clean, named and tagged file.
 
 [![CI](https://github.com/lionrayonnant/discogre/actions/workflows/ci.yml/badge.svg)](https://github.com/lionrayonnant/discogre/actions/workflows/ci.yml)
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
@@ -70,8 +70,42 @@ The package is maintained in this repo: [packaging/arch/PKGBUILD](packaging/arch
 ### Prebuilt binaries
 
 On every `v*` tag, the [release](.github/workflows/release.yml) workflow
-publishes a Linux x86_64 binary (tarball + SHA-256 checksum) on the
+publishes a Linux x86_64 binary (tarball) and a Windows x86_64 archive (zip),
+each with its SHA-256 checksum, on the
 [Releases](https://github.com/lionrayonnant/discogre/releases) page.
+
+### Windows
+
+Unzip `discogre-<version>-windows-x86_64.zip` (from the
+[Releases](https://github.com/lionrayonnant/discogre/releases) page) anywhere:
+it contains `discogre.exe`, the tools (`ffmpeg`, `ffprobe`, `flac`,
+`metaflac`, `cd-paranoia`) and `libdvdcss`. Open **Windows Terminal** in the
+extracted folder and run:
+
+```powershell
+.\discogre.exe drives      # detected optical drives (drive letters)
+.\discogre.exe rip -d D:   # rip the disc in drive D:
+.\discogre.exe tui         # interactive interface
+```
+
+The drive is given with the global `-d`/`--device` option; without `-d`, the
+first detected optical drive is used. Configuration lives in
+`%APPDATA%\discogre\config.toml` (temp folders in
+`%LOCALAPPDATA%\discogre\cache`); `discogre config --edit` opens it in Notepad.
+
+- **SmartScreen**: the executable is unsigned, so Windows may show a warning
+  ("More info" → "Run anyway").
+- **libdvdcss**: CSS circumvention for encrypted DVDs is included
+  (`libdvdcss-2.dll`); check whether this circumvention is legal in your
+  country. Third-party component licenses are in `licences\`.
+- **Fast reads**: libdvdread reads the drive one sector at a time (about
+  1x); an unencrypted DVD is therefore first copied to an ISO image in 1 MB
+  blocks, then extracted from the hard disk (`[dvd] copy_to_image`, on by
+  default on Windows).
+- **Hardware encoding**: NVENC on NVIDIA cards (`nvenc` profile); VAAPI
+  (`gpu` profile) is rejected.
+- **Limitations**: no DVD geometry (reduced disc map in the TUI) and no rescue
+  (`discogre-rescue` is not supported).
 
 ### Build from source
 
@@ -105,6 +139,7 @@ discogre rip --title 3            # DVD: force a title
 discogre rip --tracks 1,3-5       # CD: track selection
 discogre rip --profile rapide     # H.264 crf 22 veryfast
 discogre rip --profile gpu        # AV1 GPU-encoded (VAAPI), ~10× faster
+discogre rip --profile nvenc      # H.265 encoded on an NVIDIA GPU (NVENC)
 discogre rip --profile archive    # DVD: copy without re-encoding (original MPEG-2)
 discogre rip --output ~/Films --no-eject
 discogre --device film.iso info   # an ISO image or a VIDEO_TS folder
@@ -154,8 +189,8 @@ preferred_languages = ["fr", "en"]  # default audio track and subtitle selection
 
 [dvd]
 codec = "h265"        # h265 | h264 | av1 | copy
-crf = 20              # in vaapi: QP (h264/h265) or qindex/4 (av1)
-encoder = "software"  # software | vaapi (AMD/Intel GPU, see `discogre doctor`)
+crf = 20              # in vaapi: QP (h264/h265) or qindex/4 (av1); in nvenc: -cq
+encoder = "software"  # software | vaapi (AMD/Intel GPU) | nvenc (NVIDIA GPU), see `discogre doctor`
 vaapi_device = "/dev/dri/renderD128"
 speed = "medium"      # ultrafast … veryslow
 ten_bit = false
@@ -172,7 +207,7 @@ naming = "{artist}/{album}/{track:02} - {title}"
 tmdb_api_key = ""     # optional: movie name and year, poster
 
 [notifications]
-desktop = true        # desktop notification (notify-send) at the end of a rip
+desktop = true        # desktop notification at the end of a rip (notify-send; toast on Windows)
 webhook_url = ""      # POST JSON at the end of a rip, e.g. https://…/hook
 
 [profiles.my-quality]
