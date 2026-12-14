@@ -22,8 +22,10 @@ contournement est légal dans votre pays avant de l'utiliser.
 
 Licences tierces et liens vers les sources : dossier licences\.
 
-Limitations : pas d'encodage matériel (GPU), pas de géométrie DVD (carte du
-disque réduite dans l'interface tui), pas de mode rescue (ddrescue).
+Encodage sur GPU NVIDIA : --profile nvenc (VAAPI non disponible).
+
+Limitations : pas de géométrie DVD (carte du disque réduite dans l'interface
+tui), pas de mode rescue (ddrescue).
 
 
 discogre for Windows (x86_64)
@@ -50,5 +52,7 @@ CSS is legal in your country before using it.
 
 Third-party licences and source links: licences\ folder.
 
-Limitations: no hardware (GPU) encoding, no DVD geometry (reduced disc map in
-the tui interface), no rescue mode (ddrescue).
+NVIDIA GPU encoding: --profile nvenc (VAAPI is not available).
+
+Limitations: no DVD geometry (reduced disc map in the tui interface), no
+rescue mode (ddrescue).

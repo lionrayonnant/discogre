@@ -9,7 +9,11 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   tout-en-un (`discogre.exe`, outils, `libdvdcss-2.dll`, licences tierces),
   détection des lecteurs (`-d D:`), `rip`/`info`/`drives`/`doctor`/`tui`/`config`,
   notifications toast, `cd-paranoia` lancé dans le dossier de sortie.
-  Limitations : pas d'encodage matériel (VAAPI), pas de géométrie DVD, pas de rescue.
+  Limitations : pas de VAAPI, pas de géométrie DVD, pas de rescue.
+- Encodage NVENC (`dvd.encoder = "nvenc"`, profil `nvenc`) sur GPU NVIDIA.
+- `dvd.copy_to_image` (activé par défaut sous Windows) : copie du DVD non
+  chiffré en image ISO par blocs de 1 Mo avant l'extraction (lecture ~3x
+  plus rapide sous Windows) ; secteurs illisibles remplacés par des zéros.
 - Commande `discogre watch` : surveillance du lecteur et rip automatique de
   chaque disque inséré (`--poll N` pour l'intervalle en secondes, défaut 5 s).
 - Notifications de fin de rip : bureau via `notify-send`
@@ -19,6 +23,9 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   d'issues/PR GitHub.
 
 ### Corrigé
+- Rip DVD : arrêt explicite si ffmpeg ou ffprobe n'a pas le démuxeur
+  `dvdvideo` (`doctor` le signale aussi) ; un fichier extrait illisible
+  n'est plus envoyé à l'encodage.
 - Hygiène du code : lints cargo réactivés (`unused_dependencies` et
   associés), dépendances inutilisées retirées de tous les `Cargo.toml`.
 - Les `todo!()` des crates hors V1 (Blu-ray, ddrescue, decrypt) remplacés
