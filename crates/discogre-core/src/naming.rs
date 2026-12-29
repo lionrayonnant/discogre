@@ -52,13 +52,13 @@ pub fn render(template: &str, vars: &Vars, extension: Option<&str>) -> PathBuf {
     let mut path = PathBuf::new();
     let last = parts.len() - 1;
     for (i, part) in parts.into_iter().enumerate() {
-        if i == last {
-            if let Some(ext) = extension {
-                let ext_len = ext.len() + 1;
-                let stem = truncate_bytes(&part, MAX_COMPONENT.saturating_sub(ext_len));
-                path.push(format!("{stem}.{ext}"));
-                continue;
-            }
+        if i == last
+            && let Some(ext) = extension
+        {
+            let ext_len = ext.len() + 1;
+            let stem = truncate_bytes(&part, MAX_COMPONENT.saturating_sub(ext_len));
+            path.push(format!("{stem}.{ext}"));
+            continue;
         }
         path.push(truncate_bytes(&part, MAX_COMPONENT));
     }
@@ -88,10 +88,10 @@ fn expand(template: &str, vars: &Vars) -> String {
 
 /// `fmt` de la forme `0N` : remplissage par des zéros sur N chiffres.
 fn format_value(value: &str, fmt: &str) -> String {
-    if let Some(width) = fmt.strip_prefix('0').and_then(|w| w.parse::<usize>().ok()) {
-        if value.chars().all(|c| c.is_ascii_digit()) {
-            return format!("{value:0>width$}");
-        }
+    if let Some(width) = fmt.strip_prefix('0').and_then(|w| w.parse::<usize>().ok())
+        && value.chars().all(|c| c.is_ascii_digit())
+    {
+        return format!("{value:0>width$}");
     }
     value.to_string()
 }

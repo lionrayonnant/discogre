@@ -28,7 +28,7 @@ version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-or-later"
 repository = "https://github.com/lionrayonnant/discogre"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.lints.cargo]
 
@@ -65,9 +65,15 @@ png = "0.18"
 indicatif = "0.17"
 nix = { version = "0.29", features = ["ioctl", "fs", "signal", "process"] }
 crc32fast = "1"
-image = "0.25"
+# Les vignettes Cover Art Archive sont en JPEG ; pas besoin des autres codecs (AVIF, EXR…).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 axum = "0.8"
 ctrlc = "3"
 sha1 = "0.10"
 base64 = "0.22"
 libc = "0.2"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

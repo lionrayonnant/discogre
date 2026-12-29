@@ -84,10 +84,10 @@ pub fn detect(
         .args(["-vf", "idet", "-an", "-sn", "-f", "null", "-"]);
         let mut found = None;
         discogre_process::run(&mut cmd, cancel, |stream, line| {
-            if stream == Stream::Stderr {
-                if let Some(s) = parse_line(line) {
-                    found = Some(s);
-                }
+            if stream == Stream::Stderr
+                && let Some(s) = parse_line(line)
+            {
+                found = Some(s);
             }
         })?;
         if let Some(s) = found {

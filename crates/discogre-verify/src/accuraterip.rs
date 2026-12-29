@@ -1,6 +1,7 @@
 //! AccurateRip : sommes v1/v2 et comparaison avec la base dBAR.
 
 use crate::{VerifyError, VerifyResult, VerifyStatus};
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
 /// Trames stéréo par secteur.
@@ -8,38 +9,65 @@ const FRAMES_PER_SECTOR: u32 = 588;
 /// Secteurs ignorés au début de la première piste et à la fin de la dernière.
 const SKIP_SECTORS: u32 = 5;
 
-/// Sommes AccurateRip v1 et v2 d'une piste.
+/// Sommes AccurateRip v1 et v2 d'une piste, calculées au fil de sa lecture.
 ///
-/// `frames` : trames stéréo (gauche dans les 16 bits faibles) ; `track_number`
-/// est la position de la piste sur le disque (1…), `total_tracks` le nombre de
-/// pistes audio.
-pub fn compute_crcs(frames: &[u32], track_number: u32, total_tracks: u32) -> (u32, u32) {
-    let skip = SKIP_SECTORS * FRAMES_PER_SECTOR;
-    let len = frames.len() as u64;
-    let check_from: u64 = if track_number == 1 {
-        u64::from(skip)
-    } else {
-        0
-    };
-    let check_to: u64 = if track_number == total_tracks {
-        len.saturating_sub(u64::from(skip))
-    } else {
-        len
-    };
-    let mut v1: u32 = 0;
-    let mut v2: u32 = 0;
-    for (i, &sample) in frames.iter().enumerate() {
-        let mult = i as u64 + 1;
-        if mult >= check_from && mult <= check_to {
-            let mult32 = mult as u32;
-            v1 = v1.wrapping_add(mult32.wrapping_mul(sample));
-            let product = u64::from(sample) * u64::from(mult32);
-            v2 = v2
-                .wrapping_add((product & 0xFFFF_FFFF) as u32)
-                .wrapping_add((product >> 32) as u32);
+/// Chaque trame (gauche dans les 16 bits faibles) est multipliée par son rang
+/// sur 64 bits. v1 additionne les moitiés basses des produits, v2 y ajoute les
+/// moitiés hautes.
+#[derive(Debug, Clone)]
+pub struct ArSums {
+    /// Rang de la prochaine trame (à partir de 1).
+    rank: u64,
+    /// Rangs pris en compte.
+    checked: RangeInclusive<u64>,
+    low: u32,
+    high: u32,
+}
+
+impl ArSums {
+    /// `position` : rang de la piste parmi les `total_tracks` pistes audio
+    /// (1…) ; `frames` : nombre de trames de la piste.
+    pub fn new(position: u32, total_tracks: u32, frames: u64) -> Self {
+        let skip = u64::from(SKIP_SECTORS * FRAMES_PER_SECTOR);
+        let first = if position == 1 { skip } else { 1 };
+        let last = if position == total_tracks {
+            frames.saturating_sub(skip)
+        } else {
+            frames
+        };
+        Self {
+            rank: 1,
+            checked: first..=last,
+            low: 0,
+            high: 0,
         }
     }
-    (v1, v2)
+
+    /// Ajoute les trames suivantes ; `pcm` en contient un nombre entier.
+    pub fn update(&mut self, pcm: &[u8]) {
+        debug_assert_eq!(pcm.len() % 4, 0);
+        let frames = pcm.len() as u64 / 4;
+        // Bornes calculées par bloc : la boucle reste sans condition, donc vectorisable.
+        let index = |rank: u64| rank.saturating_sub(self.rank).min(frames) as usize;
+        let from = index(*self.checked.start());
+        let to = index(self.checked.end() + 1).max(from);
+        let first_rank = self.rank as u32 + from as u32;
+        for (i, c) in pcm[from * 4..to * 4].as_chunks::<4>().0.iter().enumerate() {
+            let sample = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+            let product = u64::from(sample) * u64::from(first_rank.wrapping_add(i as u32));
+            self.low = self.low.wrapping_add(product as u32);
+            self.high = self.high.wrapping_add((product >> 32) as u32);
+        }
+        self.rank += frames;
+    }
+
+    pub fn v1(&self) -> u32 {
+        self.low
+    }
+
+    pub fn v2(&self) -> u32 {
+        self.low.wrapping_add(self.high)
+    }
 }
 
 /// Un pressage du disque dans la base.
@@ -100,10 +128,10 @@ pub fn compare(entries: &[DbarEntry], crcs: &[(u32, u32, u32)]) -> Vec<VerifyRes
                     } else {
                         None
                     };
-                    if let Some(v) = version {
-                        if best.is_none_or(|(c, _)| u32::from(conf) > c) {
-                            best = Some((u32::from(conf), v));
-                        }
+                    if let Some(v) = version
+                        && best.is_none_or(|(c, _)| u32::from(conf) > c)
+                    {
+                        best = Some((u32::from(conf), v));
                     }
                 }
             }
@@ -158,6 +186,35 @@ pub fn fetch_dbar(url: &str) -> Result<Option<Vec<DbarEntry>>, VerifyError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn bytes(frames: &[u32]) -> Vec<u8> {
+        frames.iter().flat_map(|f| f.to_le_bytes()).collect()
+    }
+
+    fn compute_crcs(frames: &[u32], position: u32, total_tracks: u32) -> (u32, u32) {
+        let mut s = ArSums::new(position, total_tracks, frames.len() as u64);
+        s.update(&bytes(frames));
+        (s.v1(), s.v2())
+    }
+
+    #[test]
+    fn block_size_does_not_change_sums() {
+        // Piste unique : les blocs chevauchent les deux zones ignorées.
+        let frames: Vec<u32> = (0..10_000u32)
+            .map(|i| i.wrapping_mul(0x9E37_79B9))
+            .collect();
+        let pcm = bytes(&frames);
+        for (position, total) in [(1, 1), (1, 3), (2, 3), (3, 3)] {
+            let expected = compute_crcs(&frames, position, total);
+            for block in [1, 7, 2939, 2940, 2941, 4096] {
+                let mut s = ArSums::new(position, total, frames.len() as u64);
+                pcm.chunks(block * 4).for_each(|b| s.update(b));
+                assert_eq!((s.v1(), s.v2()), expected, "{position}/{total}, {block}");
+            }
+        }
+        // Piste plus courte que les zones ignorées.
+        assert_eq!(compute_crcs(&frames[..100], 1, 1), (0, 0));
+    }
 
     #[test]
     fn crc_small_middle_track() {

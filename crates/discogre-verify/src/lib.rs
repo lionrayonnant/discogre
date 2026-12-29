@@ -40,11 +40,34 @@ pub enum VerifyError {
     Parse(String),
 }
 
-/// CRC32 (somme de contrôle classique des journaux de rip).
-pub fn crc32(frames: &[u32]) -> u32 {
-    let mut h = crc32fast::Hasher::new();
-    for f in frames {
-        h.update(&f.to_le_bytes());
+/// Sommes de contrôle d'une piste, calculées en une seule passe.
+#[derive(Debug, Clone)]
+pub struct TrackSums {
+    crc32: crc32fast::Hasher,
+    accuraterip: accuraterip::ArSums,
+}
+
+impl TrackSums {
+    /// Mêmes paramètres que [`accuraterip::ArSums::new`].
+    pub fn new(position: u32, total_tracks: u32, frames: u64) -> Self {
+        Self {
+            crc32: crc32fast::Hasher::new(),
+            accuraterip: accuraterip::ArSums::new(position, total_tracks, frames),
+        }
     }
-    h.finalize()
+
+    /// Ajoute des octets PCM (nombre entier de trames).
+    pub fn update(&mut self, pcm: &[u8]) {
+        self.crc32.update(pcm);
+        self.accuraterip.update(pcm);
+    }
+
+    /// CRC32 (somme de contrôle classique des journaux de rip).
+    pub fn crc32(&self) -> u32 {
+        self.crc32.clone().finalize()
+    }
+
+    pub fn accuraterip(&self) -> &accuraterip::ArSums {
+        &self.accuraterip
+    }
 }

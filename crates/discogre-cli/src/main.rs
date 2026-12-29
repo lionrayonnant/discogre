@@ -10,6 +10,7 @@ use discogre_core::{CancelToken, CoreError};
 use discogre_detect::{DetectError, OpticalDrive};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::OnceLock;
 use tracing_subscriber::EnvFilter;
 
 /// Codes de sortie documentés (spec §9).
@@ -145,17 +146,28 @@ fn load_config() -> anyhow::Result<(Config, PathBuf)> {
 }
 
 /// Jeton annulé au premier Ctrl-C ; le second quitte immédiatement.
+///
+/// Un seul gestionnaire peut être installé par processus : tous les appels
+/// partagent donc le même jeton (`watch` enchaîne plusieurs rips).
 pub fn install_ctrlc() -> CancelToken {
-    let token = CancelToken::new();
-    let t = token.clone();
-    let _ = ctrlc::set_handler(move || {
-        if t.is_cancelled() {
-            std::process::exit(exit::CANCELLED as i32);
-        }
-        eprintln!("\nannulation en cours… (Ctrl-C à nouveau pour forcer)");
-        t.cancel();
-    });
-    token
+    static TOKEN: OnceLock<CancelToken> = OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            let token = CancelToken::new();
+            let t = token.clone();
+            let installed = ctrlc::set_handler(move || {
+                if t.is_cancelled() {
+                    std::process::exit(exit::CANCELLED as i32);
+                }
+                eprintln!("\nannulation en cours… (Ctrl-C à nouveau pour forcer)");
+                t.cancel();
+            });
+            if let Err(e) = installed {
+                tracing::warn!("Ctrl-C ne pourra pas annuler proprement : {e}");
+            }
+            token
+        })
+        .clone()
 }
 
 fn print_drives() {
@@ -297,4 +309,17 @@ fn config_cmd(
         println!("Utilisez --show, --edit, --init ou --path");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ctrlc_token_is_shared_between_rips() {
+        let first = install_ctrlc();
+        let second = install_ctrlc();
+        first.cancel();
+        assert!(second.is_cancelled());
+    }
 }

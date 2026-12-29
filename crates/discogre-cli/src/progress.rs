@@ -59,10 +59,10 @@ impl ProgressSink for CliSink {
         match event {
             ProgressEvent::StageChanged(s) => {
                 let mut cur = self.stage.lock().unwrap_or_else(|e| e.into_inner());
-                if let Some(prev) = *cur {
-                    if prev != s {
-                        self.line(format!("{:>13} ✓", prev.to_string()));
-                    }
+                if let Some(prev) = *cur
+                    && prev != s
+                {
+                    self.line(format!("{:>13} ✓", prev.to_string()));
                 }
                 *cur = Some(s);
                 *self.last_decile.lock().unwrap_or_else(|e| e.into_inner()) = u64::MAX;

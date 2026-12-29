@@ -12,8 +12,22 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 - README bilingue FR/EN (`README.md` + `README.en.md`).
 - `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` et templates
   d'issues/PR GitHub.
+- CD : `paranoia_mode = "auto"`, lecture rapide puis relecture complète des
+  seules pistes qu'AccurateRip ne confirme pas (demande `cd.read_offset`).
+- DVD : vitesse maximale demandée au lecteur avant l'extraction.
+
+### Modifié
+- CD : sommes CRC32 et AccurateRip calculées en une passe pendant la lecture du
+  WAV, à mémoire constante (≈ 10× plus rapide ; une piste de 10 min occupait
+  plus de 200 Mo).
+- Binaire release deux fois plus petit (LTO, symboles retirés, codecs d'image
+  inutiles exclus : 69 dépendances en moins).
 
 ### Corrigé
+- `discogre watch` : Ctrl-C annule proprement le rip en cours quel que soit le
+  nombre de disques déjà traités, puis arrête la surveillance.
+- Version minimale de Rust déclarée : 1.88, celle qu'exigent les dépendances
+  (au lieu de 1.85).
 - Hygiène du code : lints cargo réactivés (`unused_dependencies` et
   associés), dépendances inutilisées retirées de tous les `Cargo.toml`.
 - Les `todo!()` des crates hors V1 (Blu-ray, ddrescue, decrypt) remplacés

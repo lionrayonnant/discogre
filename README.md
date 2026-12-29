@@ -165,7 +165,7 @@ naming = "{title} ({year})/{title} ({year})"
 [cd]
 format = "flac"       # flac | opus
 read_offset = 6       # offset de lecture de votre lecteur (voir ci-dessous)
-paranoia_mode = "full"
+paranoia_mode = "full" # full | auto (rapide, relit ce qu'AccurateRip ne confirme pas) | overlap | disable
 naming = "{artist}/{album}/{track:02} - {title}"
 
 [metadata]

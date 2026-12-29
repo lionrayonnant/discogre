@@ -54,11 +54,11 @@ pub fn args(
 }
 
 /// Ligne `##: <code> [<fonction>] @ <position en mots>`.
-pub fn parse_progress(line: &str) -> Option<(String, u64)> {
+pub fn parse_progress(line: &str) -> Option<(&str, u64)> {
     let rest = line.strip_prefix("##:")?;
     let open = rest.find('[')?;
     let close = rest[open..].find(']')? + open;
-    let func = rest[open + 1..close].to_string();
+    let func = &rest[open + 1..close];
     let pos = rest[close + 1..]
         .trim()
         .strip_prefix('@')?
@@ -91,7 +91,7 @@ pub fn extract_track(
         let Some((func, pos)) = parse_progress(line) else {
             return;
         };
-        match func.as_str() {
+        match func {
             "skip" => report.skips += 1,
             "scratch" | "scratch repair" => report.scratches += 1,
             "jitter" | "drift" | "correction" | "dropped" | "duped" => report.corrections += 1,
@@ -142,19 +142,16 @@ mod tests {
     fn parses_progress_lines() {
         assert_eq!(
             parse_progress("##: 0 [read] @ 176400"),
-            Some(("read".into(), 176400))
+            Some(("read", 176400))
         );
-        assert_eq!(
-            parse_progress("##: 6 [skip] @ 1176"),
-            Some(("skip".into(), 1176))
-        );
+        assert_eq!(parse_progress("##: 6 [skip] @ 1176"), Some(("skip", 1176)));
         assert_eq!(
             parse_progress("##: -2 [wrote] @ 2352"),
-            Some(("wrote".into(), 2352))
+            Some(("wrote", 2352))
         );
         assert_eq!(
             parse_progress("##: 5 [scratch repair] @ 10"),
-            Some(("scratch repair".into(), 10))
+            Some(("scratch repair", 10))
         );
         assert_eq!(parse_progress("Ripping from sector 0"), None);
     }

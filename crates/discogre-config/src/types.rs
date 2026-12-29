@@ -158,6 +158,9 @@ impl CdFormat {
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum ParanoiaMode {
+    /// Lecture rapide, puis `Full` pour les seules pistes qu'AccurateRip ne
+    /// confirme pas. Équivaut à `Full` sans `read_offset` ou hors de la base.
+    Auto,
     /// Vérification complète (défaut cd-paranoia).
     Full,
     /// Vérification par chevauchement seulement (`-Y`).

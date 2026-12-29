@@ -227,6 +227,11 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
     // --- Étape 1 : remux sans perte
     ctx.check_cancel()?;
     ctx.stage(Stage::Extract);
+    if job.source_kind == SourceKind::Drive
+        && let Err(e) = discogre_detect::select_max_speed(&job.source)
+    {
+        ctx.log(format!("vitesse du lecteur non réglable : {e}"));
+    }
     let remux = work.join("title.mkv");
     ctx.progress(0, 0, "ouverture du DVD (récupération des clés CSS)");
     let maps = remux_maps(job, ctx);
@@ -252,10 +257,11 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
     .map_err(map_extract_error)?;
     ctx.disc_read(1.0);
 
-    if job.eject && job.source_kind == SourceKind::Drive {
-        if let Err(e) = discogre_detect::eject(&job.source) {
-            ctx.warn(format!("éjection impossible : {e}"));
-        }
+    if job.eject
+        && job.source_kind == SourceKind::Drive
+        && let Err(e) = discogre_detect::eject(&job.source)
+    {
+        ctx.warn(format!("éjection impossible : {e}"));
     }
     ctx.drive_released();
 
@@ -326,10 +332,10 @@ pub fn rip_dvd(job: &DvdJob, ctx: &Ctx, work: &mut WorkDir) -> Result<PathBuf, C
     }
     if let Some(poster) = naming_info.poster {
         let cover = cover_path(&delivered, &cfg.general.output_dir);
-        if !cover.exists() {
-            if let Err(e) = std::fs::write(&cover, poster) {
-                ctx.warn(format!("écriture du poster impossible : {e}"));
-            }
+        if !cover.exists()
+            && let Err(e) = std::fs::write(&cover, poster)
+        {
+            ctx.warn(format!("écriture du poster impossible : {e}"));
         }
     }
     Ok(delivered)

@@ -36,10 +36,10 @@ impl WorkDir {
 
 impl Drop for WorkDir {
     fn drop(&mut self) {
-        if !self.keep {
-            if let Err(e) = std::fs::remove_dir_all(&self.path) {
-                tracing::warn!("suppression de {} impossible : {e}", self.path.display());
-            }
+        if !self.keep
+            && let Err(e) = std::fs::remove_dir_all(&self.path)
+        {
+            tracing::warn!("suppression de {} impossible : {e}", self.path.display());
         }
     }
 }

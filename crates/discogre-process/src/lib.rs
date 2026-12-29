@@ -135,13 +135,13 @@ pub fn run(
     loop {
         match rx.recv_timeout(POLL) {
             Ok((stream, line)) => {
+                on_line(stream, &line);
                 if stream == Stream::Stderr {
                     if tail.len() == STDERR_TAIL {
                         tail.pop_front();
                     }
-                    tail.push_back(line.clone());
+                    tail.push_back(line);
                 }
-                on_line(stream, &line);
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             // Les deux lecteurs ont terminé : le processus a fermé ses sorties.

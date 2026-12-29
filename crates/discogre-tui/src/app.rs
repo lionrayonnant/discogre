@@ -647,188 +647,214 @@ impl App {
         self.quit_armed = false;
         let up = matches!(key.code, KeyCode::Up | KeyCode::Char('k'));
         let down = matches!(key.code, KeyCode::Down | KeyCode::Char('j'));
-        let n_drives = self.drives.len();
         let n_jobs = self.jobs.len();
         if n_jobs == 0 {
             self.home_focus = HomeFocus::Sources;
         }
         self.job_cursor = self.job_cursor.min(n_jobs.saturating_sub(1));
-        match &mut self.screen {
-            Screen::Home { cursor } if self.home_focus == HomeFocus::Jobs => {
-                if up {
-                    self.job_cursor = self.job_cursor.saturating_sub(1);
-                } else if down && self.job_cursor + 1 < n_jobs {
-                    self.job_cursor += 1;
-                }
-                let _ = cursor;
-                match key.code {
-                    KeyCode::Tab => self.home_focus = HomeFocus::Sources,
-                    KeyCode::Char('r') => return Some(Action::RefreshDrives),
-                    KeyCode::Enter => {
-                        let id = self.jobs.get(self.job_cursor)?.id;
-                        self.screen = Screen::Job(id);
-                    }
-                    KeyCode::Char('d') | KeyCode::Delete
-                        if self
-                            .jobs
-                            .get(self.job_cursor)
-                            .is_some_and(|j| !j.is_running()) =>
-                    {
-                        self.jobs.remove(self.job_cursor);
-                    }
-                    _ => {}
-                }
-                None
+        match &self.screen {
+            Screen::Home { .. } if self.home_focus == HomeFocus::Jobs => {
+                self.on_home_jobs_key(key, up, down)
             }
-            Screen::Home { cursor } => {
-                if up {
-                    *cursor = cursor.saturating_sub(1);
-                } else if down && *cursor + 1 < n_drives {
-                    *cursor += 1;
-                }
-                match key.code {
-                    KeyCode::Tab if n_jobs > 0 => {
-                        self.home_focus = HomeFocus::Jobs;
-                        None
-                    }
-                    KeyCode::Char('r') => Some(Action::RefreshDrives),
-                    KeyCode::Enter => {
-                        let path = self.drives.get(*cursor).map(|d| d.path.clone())?;
-                        if self.drive_busy(&path) {
-                            self.notice = Some(format!(
-                                "{} est en cours de lecture par un rip",
-                                path.display()
-                            ));
-                            return None;
-                        }
-                        self.notice = None;
-                        self.screen = Screen::Analyzing {
-                            device: path.clone(),
-                            since: Instant::now(),
-                        };
-                        Some(Action::Analyze(path))
-                    }
-                    _ => None,
-                }
-            }
+            Screen::Home { .. } => self.on_home_sources_key(key, up, down),
             Screen::Analyzing { .. } => None,
-            Screen::Dvd(v) => {
-                match key.code {
-                    KeyCode::Esc => {
-                        self.go_home();
-                        return None;
-                    }
-                    KeyCode::Tab => {
-                        v.focus = match v.focus {
-                            DvdFocus::Titles => DvdFocus::Audio,
-                            DvdFocus::Audio => DvdFocus::Subtitles,
-                            DvdFocus::Subtitles => DvdFocus::Titles,
-                        };
-                    }
-                    KeyCode::Char('p') => {
-                        self.profile = (self.profile + 1) % self.profiles.len();
-                    }
-                    KeyCode::Char(' ') => match v.focus {
-                        DvdFocus::Audio => {
-                            if let Some(b) = v.audio.get_mut(v.audio_cursor) {
-                                *b = !*b;
-                            }
-                        }
-                        DvdFocus::Subtitles => {
-                            if let Some(b) = v.subs.get_mut(v.sub_cursor) {
-                                *b = !*b;
-                            }
-                        }
-                        DvdFocus::Titles => {}
-                    },
-                    KeyCode::Enter => return self.start_dvd(),
-                    _ => {}
+            Screen::Dvd(_) => self.on_dvd_key(key, up, down),
+            Screen::Cd(_) => self.on_cd_key(key, up, down),
+            Screen::Job(id) => self.on_job_key(key, *id),
+        }
+    }
+
+    /// Accueil, liste des rips.
+    fn on_home_jobs_key(&mut self, key: KeyEvent, up: bool, down: bool) -> Option<Action> {
+        let n_jobs = self.jobs.len();
+        if up {
+            self.job_cursor = self.job_cursor.saturating_sub(1);
+        } else if down && self.job_cursor + 1 < n_jobs {
+            self.job_cursor += 1;
+        }
+        match key.code {
+            KeyCode::Tab => self.home_focus = HomeFocus::Sources,
+            KeyCode::Char('r') => return Some(Action::RefreshDrives),
+            KeyCode::Enter => {
+                let id = self.jobs.get(self.job_cursor)?.id;
+                self.screen = Screen::Job(id);
+            }
+            KeyCode::Char('d') | KeyCode::Delete
+                if self
+                    .jobs
+                    .get(self.job_cursor)
+                    .is_some_and(|j| !j.is_running()) =>
+            {
+                self.jobs.remove(self.job_cursor);
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Accueil, liste des sources.
+    fn on_home_sources_key(&mut self, key: KeyEvent, up: bool, down: bool) -> Option<Action> {
+        let n_drives = self.drives.len();
+        let n_jobs = self.jobs.len();
+        let Screen::Home { cursor } = &mut self.screen else {
+            return None;
+        };
+        if up {
+            *cursor = cursor.saturating_sub(1);
+        } else if down && *cursor + 1 < n_drives {
+            *cursor += 1;
+        }
+        match key.code {
+            KeyCode::Tab if n_jobs > 0 => {
+                self.home_focus = HomeFocus::Jobs;
+                None
+            }
+            KeyCode::Char('r') => Some(Action::RefreshDrives),
+            KeyCode::Enter => {
+                let path = self.drives.get(*cursor).map(|d| d.path.clone())?;
+                if self.drive_busy(&path) {
+                    self.notice = Some(format!(
+                        "{} est en cours de lecture par un rip",
+                        path.display()
+                    ));
+                    return None;
                 }
-                if up || down {
-                    let (cur, len) = match v.focus {
-                        DvdFocus::Titles => (&mut v.cursor, v.titles.len()),
-                        DvdFocus::Audio => (&mut v.audio_cursor, v.audio.len()),
-                        DvdFocus::Subtitles => (&mut v.sub_cursor, v.subs.len()),
-                    };
-                    let before = *cur;
-                    if up {
-                        *cur = cur.saturating_sub(1);
-                    } else if *cur + 1 < len {
-                        *cur += 1;
+                self.notice = None;
+                self.screen = Screen::Analyzing {
+                    device: path.clone(),
+                    since: Instant::now(),
+                };
+                Some(Action::Analyze(path))
+            }
+            _ => None,
+        }
+    }
+
+    /// Choix du titre et des flux d'un DVD.
+    fn on_dvd_key(&mut self, key: KeyEvent, up: bool, down: bool) -> Option<Action> {
+        let Screen::Dvd(v) = &mut self.screen else {
+            return None;
+        };
+        match key.code {
+            KeyCode::Esc => {
+                self.go_home();
+                return None;
+            }
+            KeyCode::Tab => {
+                v.focus = match v.focus {
+                    DvdFocus::Titles => DvdFocus::Audio,
+                    DvdFocus::Audio => DvdFocus::Subtitles,
+                    DvdFocus::Subtitles => DvdFocus::Titles,
+                };
+            }
+            KeyCode::Char('p') => {
+                self.profile = (self.profile + 1) % self.profiles.len();
+            }
+            KeyCode::Char(' ') => match v.focus {
+                DvdFocus::Audio => {
+                    if let Some(b) = v.audio.get_mut(v.audio_cursor) {
+                        *b = !*b;
                     }
-                    if v.focus == DvdFocus::Titles && *cur != before {
-                        v.reset_streams();
+                }
+                DvdFocus::Subtitles => {
+                    if let Some(b) = v.subs.get_mut(v.sub_cursor) {
+                        *b = !*b;
                     }
+                }
+                DvdFocus::Titles => {}
+            },
+            KeyCode::Enter => return self.start_dvd(),
+            _ => {}
+        }
+        if up || down {
+            let (cur, len) = match v.focus {
+                DvdFocus::Titles => (&mut v.cursor, v.titles.len()),
+                DvdFocus::Audio => (&mut v.audio_cursor, v.audio.len()),
+                DvdFocus::Subtitles => (&mut v.sub_cursor, v.subs.len()),
+            };
+            let before = *cur;
+            if up {
+                *cur = cur.saturating_sub(1);
+            } else if *cur + 1 < len {
+                *cur += 1;
+            }
+            if v.focus == DvdFocus::Titles && *cur != before {
+                v.reset_streams();
+            }
+        }
+        None
+    }
+
+    /// Choix des pistes et étiquettes d'un CD.
+    fn on_cd_key(&mut self, key: KeyEvent, up: bool, down: bool) -> Option<Action> {
+        let Screen::Cd(v) = &mut self.screen else {
+            return None;
+        };
+        if up {
+            v.cursor = v.cursor.saturating_sub(1);
+        } else if down && v.cursor + 1 < v.tracks.len() {
+            v.cursor += 1;
+        }
+        match key.code {
+            KeyCode::Esc => self.go_home(),
+            KeyCode::Char(' ') => {
+                if let Some(b) = v.selected.get_mut(v.cursor) {
+                    *b = !*b;
+                }
+            }
+            KeyCode::Char('m') if v.analysis.releases.len() > 1 => {
+                v.release = (v.release + 1) % v.analysis.releases.len();
+                v.album = v.analysis.releases[v.release].clone();
+            }
+            KeyCode::Char('e') => {
+                if let Some(&n) = v.tracks.get(v.cursor) {
+                    v.edit = Some(Edit {
+                        target: EditTarget::TrackTitle(n),
+                        buffer: v.track_title(n),
+                    });
+                }
+            }
+            KeyCode::Char('a') => {
+                v.edit = Some(Edit {
+                    target: EditTarget::AlbumTitle,
+                    buffer: v.album.title.clone(),
+                })
+            }
+            KeyCode::Char('A') => {
+                v.edit = Some(Edit {
+                    target: EditTarget::AlbumArtist,
+                    buffer: v.album.artist.clone(),
+                })
+            }
+            KeyCode::Enter => return self.start_cd(),
+            _ => {}
+        }
+        None
+    }
+
+    /// Détail d'un rip.
+    fn on_job_key(&mut self, key: KeyEvent, id: JobId) -> Option<Action> {
+        match key.code {
+            KeyCode::Char('c') => {
+                let j = self.job_mut(id)?;
+                if j.is_running() && !j.view.cancelling {
+                    j.view.cancelling = true;
+                    return Some(Action::Cancel(id));
                 }
                 None
             }
-            Screen::Cd(v) => {
-                if up {
-                    v.cursor = v.cursor.saturating_sub(1);
-                } else if down && v.cursor + 1 < v.tracks.len() {
-                    v.cursor += 1;
+            // Le rip continue en arrière-plan.
+            KeyCode::Esc | KeyCode::Enter => {
+                let finished = self.job(id).is_some_and(|j| !j.is_running());
+                if key.code == KeyCode::Enter && !finished {
+                    return None;
                 }
-                match key.code {
-                    KeyCode::Esc => self.go_home(),
-                    KeyCode::Char(' ') => {
-                        if let Some(b) = v.selected.get_mut(v.cursor) {
-                            *b = !*b;
-                        }
-                    }
-                    KeyCode::Char('m') if v.analysis.releases.len() > 1 => {
-                        v.release = (v.release + 1) % v.analysis.releases.len();
-                        v.album = v.analysis.releases[v.release].clone();
-                    }
-                    KeyCode::Char('e') => {
-                        if let Some(&n) = v.tracks.get(v.cursor) {
-                            v.edit = Some(Edit {
-                                target: EditTarget::TrackTitle(n),
-                                buffer: v.track_title(n),
-                            });
-                        }
-                    }
-                    KeyCode::Char('a') => {
-                        v.edit = Some(Edit {
-                            target: EditTarget::AlbumTitle,
-                            buffer: v.album.title.clone(),
-                        })
-                    }
-                    KeyCode::Char('A') => {
-                        v.edit = Some(Edit {
-                            target: EditTarget::AlbumArtist,
-                            buffer: v.album.artist.clone(),
-                        })
-                    }
-                    KeyCode::Enter => return self.start_cd(),
-                    _ => {}
-                }
-                None
+                self.home_focus = HomeFocus::Jobs;
+                self.job_cursor = self.jobs.iter().position(|j| j.id == id).unwrap_or(0);
+                self.go_home();
+                Some(Action::RefreshDrives)
             }
-            Screen::Job(id) => {
-                let id = *id;
-                match key.code {
-                    KeyCode::Char('c') => {
-                        let j = self.job_mut(id)?;
-                        if j.is_running() && !j.view.cancelling {
-                            j.view.cancelling = true;
-                            return Some(Action::Cancel(id));
-                        }
-                        None
-                    }
-                    // Le rip continue en arrière-plan.
-                    KeyCode::Esc | KeyCode::Enter => {
-                        let finished = self.job(id).is_some_and(|j| !j.is_running());
-                        if key.code == KeyCode::Enter && !finished {
-                            return None;
-                        }
-                        self.home_focus = HomeFocus::Jobs;
-                        self.job_cursor = self.jobs.iter().position(|j| j.id == id).unwrap_or(0);
-                        self.go_home();
-                        Some(Action::RefreshDrives)
-                    }
-                    _ => None,
-                }
-            }
+            _ => None,
         }
     }
 

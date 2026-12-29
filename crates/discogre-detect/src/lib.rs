@@ -158,6 +158,13 @@ pub fn drive_status(path: &Path) -> Result<DriveStatus, DetectError> {
     ioctl::drive_status(&f).map_err(|e| io_err(path, e))
 }
 
+/// Demande au lecteur sa vitesse maximale : certains se brident sur les DVD
+/// vidéo. Beaucoup ignorent la demande ou la refusent.
+pub fn select_max_speed(path: &Path) -> Result<(), DetectError> {
+    let f = ioctl::open(path).map_err(|e| io_err(path, e))?;
+    ioctl::select_max_speed(&f).map_err(|e| io_err(path, e))
+}
+
 /// Éjecte le disque. Sans effet (Ok) pour une image ou un dossier.
 pub fn eject(path: &Path) -> Result<(), DetectError> {
     use std::os::unix::fs::FileTypeExt;
