@@ -5,13 +5,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
 ## [Non publié]
 
 ### Ajouté
-- Commande `discogre watch` : surveillance du lecteur et rip automatique de
-  chaque disque inséré (`--poll N` pour l'intervalle en secondes, défaut 5 s).
-- Notifications de fin de rip : bureau via `notify-send`
-  (`notifications.desktop`) et webhook POST JSON (`notifications.webhook_url`).
-- README bilingue FR/EN (`README.md` + `README.en.md`).
-- `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` et templates
-  d'issues/PR GitHub.
 - CD : `paranoia_mode = "auto"`, lecture rapide puis relecture complète des
   seules pistes qu'AccurateRip ne confirme pas (demande `cd.read_offset`).
 - DVD : vitesse maximale demandée au lecteur avant l'extraction.
@@ -28,11 +21,6 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   nombre de disques déjà traités, puis arrête la surveillance.
 - Version minimale de Rust déclarée : 1.88, celle qu'exigent les dépendances
   (au lieu de 1.85).
-- Hygiène du code : lints cargo réactivés (`unused_dependencies` et
-  associés), dépendances inutilisées retirées de tous les `Cargo.toml`.
-- Les `todo!()` des crates hors V1 (Blu-ray, ddrescue, decrypt) remplacés
-  par des erreurs explicites.
-- Fichier orphelin `tests/integration/mod.rs` supprimé.
 
 ## [0.1.0] — 2026-12-03
 
@@ -57,7 +45,21 @@ Format inspiré de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/).
   `gpu`, `archive`) et profils utilisateur.
 - **Empaquetage** : PKGBUILD Arch Linux (AUR), workflow de release GitHub
   (binaire Linux x86_64 + SHA-256), CI (fmt + clippy + tests).
+- Commande `discogre watch` : surveillance du lecteur et rip automatique de
+  chaque disque inséré (`--poll N` pour l'intervalle en secondes, défaut 5 s).
+- Notifications de fin de rip : bureau via `notify-send`
+  (`notifications.desktop`) et webhook POST JSON (`notifications.webhook_url`).
+- README bilingue FR/EN (`README.md` + `README.en.md`).
+- `CHANGELOG.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md` et templates
+  d'issues/PR GitHub.
 - 123 tests unitaires et d'intégration.
+
+### Corrigé
+- Hygiène du code : lints cargo réactivés (`unused_dependencies` et
+  associés), dépendances inutilisées retirées de tous les `Cargo.toml`.
+- Les `todo!()` des crates hors V1 (Blu-ray, ddrescue, decrypt) remplacés
+  par des erreurs explicites.
+- Fichier orphelin `tests/integration/mod.rs` supprimé.
 
 [Non publié]: https://github.com/lionrayonnant/discogre/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/lionrayonnant/discogre/releases/tag/v0.1.0

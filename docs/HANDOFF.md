@@ -6,14 +6,13 @@ Date : 2026-12-03. Dépôt : https://github.com/lionrayonnant/discogre (public).
 
 | Milestone | Statut | PR |
 |---|---|---|
-| v0.1 Socle | fait, CI verte | #34 (`feat/v0.1-socle` → `main`), **à fusionner** |
-| v0.2 DVD | fait, testé sur un vrai DVD | #35 (`feat/v1`, empilée sur #34) |
+| v0.1 Socle | fait, CI verte | #34 (`feat/v0.1-socle` → `main`), fusionnée |
+| v0.2 DVD | fait, testé sur un vrai DVD | #35 (`feat/v1`, empilée sur #34), fusionnée |
 | v0.3 CD audio | fait, testé sur image CUE/BIN, **pas sur un vrai CD** | #35 |
 | v0.4 TUI | fait, tests de rendu, **pas de recette manuelle** | #35 |
 | v1.0 Stabilisation | README fait (#29), empaquetage fait (#30) ; #28 reste | — |
 
-Ordre de fusion : #34 (fusion avec commit de merge, pas squash, pour garder
-`feat/v1` propre), puis #35 vers `main`.
+#34 puis #35 ont été fusionnées dans `main` le 2026-11-17 (commits de merge).
 
 ## Issues ouvertes
 
@@ -26,7 +25,7 @@ Ordre de fusion : #34 (fusion avec commit de merge, pas squash, pour garder
 - **#30** PKGBUILD + workflow de release : faits — `packaging/arch/PKGBUILD`
   (+ `.SRCINFO`, testé avec `makepkg`) et `.github/workflows/release.yml`
   (tag `v*` → binaire Linux x86_64 + sommes SHA-256 + release GitHub).
-  Reste : publier le paquet sur l'AUR et pousser le tag `v0.1.0`.
+  Reste : publier le paquet sur l'AUR (le tag `v0.1.0` est poussé).
 - **#31** hors V1 (Blu-ray, ddrescue, API, OCR, CTDB, auto_rip, IVTC).
 
 ## Recette DVD réalisée
